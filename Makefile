@@ -100,7 +100,7 @@ fmtfix:
 
 test:
 	@echo 🧐 Testing, without SQL-tests
-	@go test -short ./...
+	@go test -race -short ./...
 
 bench:
 	@echo 🏋 Benchmarking
