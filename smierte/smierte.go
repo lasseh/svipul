@@ -90,7 +90,6 @@ func Lookup(item string) (svipul.Node, error) {
 		return *cast, nil
 	}
 	var ret svipul.Node
-	defer cache.Store(item, &ret)
 	ret.Key = item
 	match, _ := regexp.Match("^[0-9.]+$", []byte(item))
 	var err error
@@ -130,5 +129,7 @@ func Lookup(item string) (svipul.Node, error) {
 		}
 		ret.Qualified = item[index:]
 	}
+	// Only successes: a cached failure would come back as a hit with no error.
+	cache.Store(item, &ret)
 	return ret, nil
 }

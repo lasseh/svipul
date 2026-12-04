@@ -24,9 +24,10 @@
 package svipul_test
 
 import (
+	"testing"
+
 	"github.com/telenornms/svipul"
 	"github.com/telenornms/svipul/smierte"
-	"testing"
 )
 
 func TestLoading(t *testing.T) {
@@ -97,5 +98,11 @@ func TestLoading(t *testing.T) {
 	node, err = smierte.Lookup("blatsysName543")
 	if err == nil {
 		t.Errorf("expected an error looking up bogus OID, but it worked? Node returned: %v", node)
+	}
+
+	// a failed lookup must not be cached as a success
+	node, err = smierte.Lookup("blatsysName543")
+	if err == nil {
+		t.Errorf("expected an error on the second lookup of a bogus OID, but it worked? Node returned: %v", node)
 	}
 }
