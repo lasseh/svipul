@@ -129,6 +129,10 @@ vulncheck:
 	@echo 🛡 Scanning for known vulnerabilities
 	@govulncheck ./...
 
+fix:
+	@echo 🪄 Applying go fix modernizers
+	@go fix ./...
+
 FORCE:
 
-.PHONY: clean test bench help install rpm release upgrade tidy vulncheck
+.PHONY: clean test bench help install rpm release upgrade tidy vulncheck fix

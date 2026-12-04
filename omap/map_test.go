@@ -34,7 +34,7 @@ func TestWalkCB(t *testing.T) {
 	const ifName = "1.3.6.1.2.1.31.1.1.1.1"
 	tests := []struct {
 		name    string
-		value   interface{}
+		value   any
 		want    string
 		wantErr bool
 	}{

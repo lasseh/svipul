@@ -30,7 +30,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
-	"math/rand"
+	"math/rand/v2"
 	"net/url"
 	"regexp"
 	"strings"
@@ -211,12 +211,12 @@ func (e *Engine) Run(o Order) error {
 	if len(m) < 1 {
 		return fmt.Errorf("trying to start rul with 0 oids?")
 	}
-	t.Metric.Metadata = make(map[string]interface{})
+	t.Metric.Metadata = make(map[string]any)
 	t.Metric.Metadata["target"] = o.Target
 	if o.ID != "" {
 		t.Metric.Metadata["id"] = o.ID
 	}
-	t.Metric.Data = make(map[string]interface{})
+	t.Metric.Data = make(map[string]any)
 	if o.Mode == GetElements {
 		nym := make([]svipul.Node, 0, len(m)*len(o.Elements))
 		for _, oid := range m {
@@ -255,7 +255,7 @@ func (e *Engine) Run(o Order) error {
 }
 
 // saveNode stores a result
-func (t *Task) saveNode(pdu gosnmp.SnmpPDU, v interface{}) error {
+func (t *Task) saveNode(pdu gosnmp.SnmpPDU, v any) error {
 	if t.Result == OID {
 		t.Metric.Data[pdu.Name] = v
 		return nil
@@ -284,9 +284,9 @@ func (t *Task) saveNode(pdu gosnmp.SnmpPDU, v interface{}) error {
 	}
 
 	if t.Metric.Data[element] == nil {
-		t.Metric.Data[element] = make(map[string]interface{})
+		t.Metric.Data[element] = make(map[string]any)
 	}
-	(t.Metric.Data[element].(map[string]interface{}))[name] = v
+	(t.Metric.Data[element].(map[string]any))[name] = v
 	return nil
 }
 
@@ -299,7 +299,7 @@ func (t *Task) saveNode(pdu gosnmp.SnmpPDU, v interface{}) error {
 // if present, but NOT if it isn't present, because the default is
 // atrocious.
 func (t *Task) bwCB(pdu gosnmp.SnmpPDU) error {
-	var v interface{}
+	var v any
 	node, err := smierte.Lookup(pdu.Name)
 	if err != nil {
 		svipul.Logf("PDU/Node lookup failed during callback: %v", err)
@@ -490,7 +490,7 @@ func (e *Engine) Listener(c chan Order, name string) {
 			}
 			svipul.Logf("[%2s]: %-15s FAIL %s: %s (requeue: %v)", name, order, since.String(), err, requeue)
 			if requeue {
-				delayR := rand.Int() % 10
+				delayR := rand.IntN(10)
 				d := time.Second*1 + time.Second*time.Duration(delayR)
 				svipul.Debugf("Sleeping %v before NACK/requeue", d)
 				time.Sleep(d)
@@ -526,7 +526,7 @@ func main() {
 		svipul.Fatalf("Couldn't initialize engine: %s", err)
 	}
 	c := make(chan Order, 0)
-	for i := 0; i < svipul.Config.Workers; i++ {
+	for i := range svipul.Config.Workers {
 		go e.Listener(c, fmt.Sprintf("%d", i))
 		time.Sleep(time.Microsecond * 20)
 	}

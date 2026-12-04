@@ -84,10 +84,7 @@ func (s *Session) Get(nodes []svipul.Node, cb func(pdu gosnmp.SnmpPDU) error) er
 	}
 	runs := 0
 	for i := 0; i < len(oids); i += 50 {
-		end := i + 50
-		if end > len(oids) {
-			end = len(oids)
-		}
+		end := min(i+50, len(oids))
 		err := s.get(oids[i:end], cb)
 		if err != nil {
 			return fmt.Errorf("oid get failed: %w", err)

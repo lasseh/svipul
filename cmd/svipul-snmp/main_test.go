@@ -87,15 +87,15 @@ func TestOmapCacheConcurrentTargets(t *testing.T) {
 
 	const targets = 8
 	e := Engine{OMap: make(map[string]map[string]*omap.OMap)}
-	for i := 0; i < targets; i++ {
+	for i := range targets {
 		e.OMap[fmt.Sprintf("hot%d", i)] = map[string]*omap.OMap{"ifName": {Timestamp: time.Now()}}
 	}
 	var wg sync.WaitGroup
-	for i := 0; i < targets; i++ {
+	for i := range targets {
 		wg.Add(2)
 		go func(i int) { // cache hit: never reaches the nil session
 			defer wg.Done()
-			for n := 0; n < 200; n++ {
+			for range 200 {
 				if _, err := e.GetOmap(fmt.Sprintf("hot%d", i), "ifName", nil); err != nil {
 					t.Error(err)
 					return
@@ -104,7 +104,7 @@ func TestOmapCacheConcurrentTargets(t *testing.T) {
 		}(i)
 		go func(i int) { // writes the outer map for another target
 			defer wg.Done()
-			for n := 0; n < 200; n++ {
+			for range 200 {
 				if err := e.ClearOmap(fmt.Sprintf("cold%d", i), ""); err != nil {
 					t.Error(err)
 					return
