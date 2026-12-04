@@ -34,6 +34,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gosnmp/gosnmp"
@@ -41,6 +42,7 @@ import (
 	"github.com/telenornms/skogul"
 	sconfig "github.com/telenornms/skogul/config"
 	"github.com/telenornms/svipul"
+
 	//	"github.com/sleepinggenius2/gosmi/models"
 	"github.com/sleepinggenius2/gosmi/types"
 	"github.com/telenornms/svipul/inventory"
@@ -59,6 +61,7 @@ type Task struct {
 // Engine is semi-global state for SNMP, including a "cached" OMap ... map
 type Engine struct {
 	Skogul *sconfig.Config                  // output
+	mu     sync.Mutex                       // guards OMap, which every worker shares
 	OMap   map[string]map[string]*omap.OMap // Caches/stores looked up/built omaps
 }
 
@@ -82,29 +85,37 @@ func (e *Engine) Init(sc string) error {
 
 // GetOmap builds an omap on demand, or returns an already built one
 func (e *Engine) GetOmap(target string, key string, sess *session.Session) (*omap.OMap, error) {
-	var err error
-	if e.OMap[target][key] != nil {
-		if time.Since(e.OMap[target][key].Timestamp) > svipul.Config.MaxMapAge {
-			svipul.Logf("Deleting aged out omap for %s", target)
-			e.OMap[target][key] = nil
-		} else {
-			return e.OMap[target][key], nil
-		}
+	e.mu.Lock()
+	o := e.OMap[target][key]
+	if o != nil && time.Since(o.Timestamp) > svipul.Config.MaxMapAge {
+		svipul.Logf("Deleting aged out omap for %s", target)
+		e.OMap[target][key] = nil
+		o = nil
 	}
+	e.mu.Unlock()
+	if o != nil {
+		return o, nil
+	}
+	// Not under e.mu: the walk is slow, and the host lock already keeps
+	// other workers off this target.
 	o, err := omap.BuildOMap(sess, key)
 	if err != nil {
 		return nil, fmt.Errorf("failed to build IF-map: %w", err)
 	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
 	if e.OMap[target] == nil {
 		e.OMap[target] = make(map[string]*omap.OMap)
 	}
 	e.OMap[target][key] = o
-	return e.OMap[target][key], nil
+	return o, nil
 }
 
 // ClearOmap clears/nukes/empties the map cache for a target/key combo. If
 // the key is blank, ALL maps for that target is cleared.
 func (e *Engine) ClearOmap(target string, key string) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
 	if key == "" {
 		svipul.Logf("Deleting all maps for %s on request", target)
 		delete(e.OMap, target)
