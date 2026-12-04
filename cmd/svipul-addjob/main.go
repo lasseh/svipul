@@ -58,7 +58,7 @@ func main() {
 
 	q, err := ch.QueueDeclare(
 		"svipul", // name
-		false,    // durable
+		true,     // durable, as svipul-snmp declares it
 		false,    // delete when unused
 		false,    // exclusive
 		false,    // no-wait

@@ -552,7 +552,7 @@ func main() {
 
 	q, err := ch.QueueDeclare(
 		"svipul", // name
-		false,    // durable
+		true,     // durable: RabbitMQ 4.4 refuses a queue that is neither durable nor exclusive
 		false,    // delete when unused
 		false,    // exclusive
 		false,    // no-wait
