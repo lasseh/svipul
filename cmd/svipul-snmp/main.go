@@ -529,11 +529,11 @@ func main() {
 		time.Sleep(time.Microsecond * 20)
 	}
 	svipul.Logf("Started %d workers", svipul.Config.Workers)
-	amUrl, err := url.Parse(svipul.Config.Broker)
+	amURL, err := url.Parse(svipul.Config.Broker)
 	if err != nil {
 		svipul.Fatalf("Can't parse broker url: %s", err)
 	}
-	svipul.Debugf("Connecting to broker: %v", amUrl.Redacted())
+	svipul.Debugf("Connecting to broker: %v", amURL.Redacted())
 	conn, err := amqp.Dial(svipul.Config.Broker)
 	if err != nil {
 		svipul.Fatalf("can't connect to broker: %s", err)

@@ -21,6 +21,8 @@
  * 02110-1301  USA
  */
 
+// Package session is the SNMP side of svipul: GET and bulk walk against
+// one target, on top of gosnmp.
 package session
 
 import (
@@ -32,6 +34,7 @@ import (
 	"github.com/telenornms/svipul"
 )
 
+// Session is an SNMP connection to one target.
 type Session struct {
 	S         *gosnmp.GoSNMP
 	Target    string
@@ -58,6 +61,7 @@ func (s *Session) init() error {
 	return nil
 }
 
+// Finalize closes the connection.
 func (s *Session) Finalize() {
 	s.S.Conn.Close()
 }
@@ -187,6 +191,7 @@ func (s *Session) BulkWalk(nodes []svipul.Node, cb func(pdu gosnmp.SnmpPDU) erro
 	return nil
 }
 
+// NewSession connects to target with the given community.
 func NewSession(target, community string) (*Session, error) {
 	var s Session
 	s.Target = target

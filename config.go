@@ -41,7 +41,9 @@ type conf struct {
 	MaxMapAge        time.Duration
 }
 
-var Config conf = conf{
+// Config is the configuration in use. It starts as the defaults below and
+// ParseConfig overwrites the keys a config file sets.
+var Config = conf{
 	DefaultCommunity: "public",
 	Workers:          10,
 	Debug:            false,
@@ -149,6 +151,8 @@ var Config conf = conf{
 		"VRRPV3-MIB"},
 }
 
+// ParseConfig reads the TOML file f into Config. Keys the file leaves out
+// keep their defaults.
 func ParseConfig(f string) error {
 
 	_, err := toml.DecodeFile(f, &Config)

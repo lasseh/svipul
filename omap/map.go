@@ -21,6 +21,8 @@
  * 02110-1301  USA
  */
 
+// Package omap maps a table's index to one of its columns and back, e.g.
+// ifIndex to ifName.
 package omap
 
 import (
@@ -41,6 +43,8 @@ type OMap struct {
 	Timestamp time.Time   // When was the map created?
 }
 
+// BuildOMap walks the column oid through w and returns the map built from
+// what came back.
 func BuildOMap(w svipul.Walker, oid string) (*OMap, error) {
 	m := &OMap{}
 	var err error

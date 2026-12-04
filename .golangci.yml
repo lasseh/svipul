@@ -27,6 +27,8 @@ linters:
         - style
         - performance
     revive:
+      # Listing any rule turns off the default ones unless this is set.
+      enable-default-rules: true
       rules:
         - name: unexported-return
           disabled: true
