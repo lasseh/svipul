@@ -10,7 +10,8 @@ The queue
 Orders are published to the default exchange with the routing key
 ``svipul``. The worker declares the queue ``svipul`` as durable. Anything
 else that declares it has to declare it the same way, or RabbitMQ refuses
-the declaration.
+the declaration. Only the queue is durable. Orders are not persistent: they
+are gone if the broker restarts, and they expire after their TTL.
 
 Older versions declared the queue without durable, which RabbitMQ 4.4
 refuses. A broker that still holds that queue refuses the durable one too

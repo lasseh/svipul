@@ -51,3 +51,6 @@ empty on Alpine.
 To compare two builds, run ``docker/run.sh <dir with linux binaries>
 <output dir>`` once for each and diff the two output directories. Counters,
 the host name and the order of the metrics differ from run to run.
+
+Two runs at the same time need different names, or the second one fails
+on the container names: ``COMPOSE_PROJECT_NAME=other make agenttest``.
