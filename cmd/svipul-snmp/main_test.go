@@ -92,25 +92,22 @@ func TestOmapCacheConcurrentTargets(t *testing.T) {
 	}
 	var wg sync.WaitGroup
 	for i := range targets {
-		wg.Add(2)
-		go func(i int) { // cache hit: never reaches the nil session
-			defer wg.Done()
+		wg.Go(func() { // cache hit: never reaches the nil session
 			for range 200 {
 				if _, err := e.GetOmap(fmt.Sprintf("hot%d", i), "ifName", nil); err != nil {
 					t.Error(err)
 					return
 				}
 			}
-		}(i)
-		go func(i int) { // writes the outer map for another target
-			defer wg.Done()
+		})
+		wg.Go(func() { // writes the outer map for another target
 			for range 200 {
 				if err := e.ClearOmap(fmt.Sprintf("cold%d", i), ""); err != nil {
 					t.Error(err)
 					return
 				}
 			}
-		}(i)
+		})
 	}
 	wg.Wait()
 }
