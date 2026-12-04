@@ -82,6 +82,7 @@ clean:
 	@echo 💩Cleaning up
 	@rm -f svipul-snmp svipul-addjob
 	@rm -f svipul-snmp.1 svipul-addjob.1
+	@rm -rf agenttest
 
 check: test fmtcheck vet lint
 
@@ -107,6 +108,11 @@ fmtfix:
 test:
 	@echo 🧐 Testing, without SQL-tests
 	@go test -race -short ./...
+
+agenttest:
+	@echo 🐳 Running the vm example orders against snmpd and RabbitMQ in docker
+	@GOOS=linux CGO_ENABLED=0 go build -o agenttest/bin/ ./cmd/svipul-snmp ./cmd/svipul-addjob
+	@docs/snmpd-testing/docker/run.sh agenttest/bin agenttest/out
 
 bench:
 	@echo 🏋 Benchmarking
@@ -141,4 +147,4 @@ fix:
 
 FORCE:
 
-.PHONY: clean test bench help install rpm release upgrade tidy vulncheck fix lint build
+.PHONY: clean test bench help install rpm release upgrade tidy vulncheck fix lint build agenttest

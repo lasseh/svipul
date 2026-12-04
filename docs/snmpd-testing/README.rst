@@ -33,3 +33,26 @@ examples::
 	# snmpwalk -v2c -mALL -c public vm-lol2
 
 	# snmpwalk -v2c -c public vm-lol2
+
+Testing in docker
+=================
+
+``make agenttest`` needs docker and nothing else. It starts RabbitMQ, an
+snmpd with the snmpd.conf from this directory and one svipul-snmp, posts
+every order in ``docs/examples/orders/vm`` and prints an OK or FAIL line
+for each run. What the worker wrote ends up in ``agenttest/out``:
+``<order>.out`` is the Skogul output and ``<order>.log`` is the log.
+
+Two orders fail against this agent, after the one requeue:
+``simple-hrSWRunPerMem`` asks for a process id the container does not
+have, and ``software-installed`` looks for a package in a table that is
+empty on Alpine.
+
+To compare two builds, run ``docker/run.sh <dir with linux binaries>
+<output dir>`` once for each and diff the two output directories. Counters,
+the host name and the order of the metrics differ from run to run.
+
+RabbitMQ 4.4 refuses the kind of queue svipul declares, one that is neither
+durable nor exclusive, unless
+``deprecated_features.permit.transient_nonexcl_queues`` is set.
+``docker/compose.yml`` sets it.

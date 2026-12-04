@@ -1,0 +1,63 @@
+# RabbitMQ, snmpd and one svipul-snmp worker, for running the example
+# orders against a real agent. Started by run.sh, which sets SVIPUL_BIN to
+# a directory holding linux builds of svipul-snmp and svipul-addjob.
+name: svipul-test
+
+services:
+  rabbitmq:
+    image: rabbitmq:alpine
+    environment:
+      # Not guest: RabbitMQ only lets guest in from localhost.
+      RABBITMQ_DEFAULT_USER: svipul
+      RABBITMQ_DEFAULT_PASS: svipul
+    configs:
+      - source: rabbitmq
+        target: /etc/rabbitmq/conf.d/20-svipul.conf
+    healthcheck:
+      test: rabbitmq-diagnostics -q check_port_connectivity
+      interval: 2s
+      retries: 60
+
+  snmpd:
+    image: alpine
+    # -C: only our config, not the one the package installs.
+    command: sh -c "apk add --no-cache net-snmp && exec snmpd -f -Lo -C -c /snmpd.conf"
+    volumes:
+      - ../snmpd.conf:/snmpd.conf:ro
+    networks:
+      default:
+        # The names the vm example orders use. Several names for one agent
+        # fake several devices, which is what the host lock needs.
+        aliases: [vm-lol1, vm-lol2, vm-lol3, vm-lol4, vm-lol5]
+    healthcheck:
+      test: netstat -lun | grep -q ':161 '
+      interval: 2s
+      retries: 60
+
+  worker:
+    image: alpine
+    working_dir: /src
+    command: /svipul/svipul-snmp -f /snmp.toml
+    volumes:
+      - ../../..:/src:ro
+      - ${SVIPUL_BIN:?set SVIPUL_BIN to a directory with linux svipul binaries}:/svipul:ro
+    configs:
+      - source: snmp
+        target: /snmp.toml
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      snmpd:
+        condition: service_healthy
+
+configs:
+  rabbitmq:
+    content: |
+      # svipul declares its queue neither durable nor exclusive. RabbitMQ
+      # 4.4 refuses that unless this is set.
+      deprecated_features.permit.transient_nonexcl_queues = true
+  snmp:
+    content: |
+      Debug=true
+      Broker="amqp://svipul:svipul@rabbitmq:5672/"
+      OutputConfig="docs/examples/output"
