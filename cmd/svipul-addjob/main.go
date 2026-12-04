@@ -69,8 +69,8 @@ func main() {
 	if expire.Milliseconds() < 1 {
 		svipul.Fatalf("TTL must be at least 1ms")
 	}
-	var bs [][]byte
 	args := flag.Args()
+	bs := make([][]byte, 0, len(args))
 	if len(os.Args) < 1 {
 		svipul.Fatalf("no order-file supplied")
 	}
@@ -96,7 +96,7 @@ func main() {
 				amqp.Publishing{
 					ContentType: "text/json",
 					Expiration:  ttl,
-					Body:        []byte(b),
+					Body:        b,
 				})
 			cancel()
 			if err != nil {
@@ -110,7 +110,7 @@ func main() {
 		}
 		if *sleeptime < 0 {
 			svipul.Logf("negative sleeptime, exiting after 1 publish")
-			os.Exit(0)
+			return
 		}
 		svipul.Logf("Sleeping %s", sleeptime)
 		time.Sleep(*sleeptime)

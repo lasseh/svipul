@@ -80,7 +80,7 @@ func TestExampleOutputConfig(t *testing.T) {
 }
 
 // Workers on different targets share the omap cache. Only fails reliably
-// under the race detector: go test -race ./cmd/svipul-snmp/
+// under the race detector, which make test turns on.
 func TestOmapCacheConcurrentTargets(t *testing.T) {
 	log.SetOutput(io.Discard)
 	defer log.SetOutput(os.Stderr)

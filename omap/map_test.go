@@ -32,14 +32,15 @@ import (
 
 func TestWalkCB(t *testing.T) {
 	const ifName = "1.3.6.1.2.1.31.1.1.1.1"
+	const port = "ge-0/0/1"
 	tests := []struct {
 		name    string
 		value   any
 		want    string
 		wantErr bool
 	}{
-		{"string", "ge-0/0/1", "ge-0/0/1", false},
-		{"octet string", []byte("ge-0/0/1"), "ge-0/0/1", false},
+		{"string", port, port, false},
+		{"octet string", []byte(port), port, false},
 		{"integer column", 5, "", true},
 	}
 	for _, tc := range tests {

@@ -12,6 +12,8 @@ ARCH:=$(shell uname -m)
 
 binaries: svipul-snmp svipul-addjob
 
+build: binaries
+
 man: svipul-snmp.1 svipul-addjob.1
 
 all: binaries man
@@ -81,7 +83,11 @@ clean:
 	@rm -f svipul-snmp svipul-addjob
 	@rm -f svipul-snmp.1 svipul-addjob.1
 
-check: test fmtcheck vet
+check: test fmtcheck vet lint
+
+lint:
+	@echo 🧹 Linting
+	@golangci-lint run ./...
 
 mibs:
 	@echo ✊ Grabbing mibs
@@ -135,4 +141,4 @@ fix:
 
 FORCE:
 
-.PHONY: clean test bench help install rpm release upgrade tidy vulncheck fix
+.PHONY: clean test bench help install rpm release upgrade tidy vulncheck fix lint build

@@ -31,8 +31,9 @@ package inventory
 
 import (
 	"fmt"
-	"github.com/telenornms/svipul"
 	"sync"
+
+	"github.com/telenornms/svipul"
 )
 
 var targets sync.Map

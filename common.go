@@ -30,7 +30,7 @@ import (
 
 // Node is a rendered SMI node, e.g.: the result of a lookup. Usually
 // handled by the smierte sub-package, but needs to be defined up here to
-// avoid circular dependencies
+// avoid circular dependencies.
 type Node struct {
 	Key       string // original input key, kept for posterity
 	Name      string // sysName

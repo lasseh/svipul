@@ -52,7 +52,7 @@ func (s *Session) init() error {
 	gs.Target = s.Target
 	err := gs.Connect()
 	if err != nil {
-		return fmt.Errorf("snmp connect: %w\n", err)
+		return fmt.Errorf("snmp connect: %w", err)
 	}
 	s.S = &gs
 	return nil
@@ -63,7 +63,7 @@ func (s *Session) Finalize() {
 }
 
 // Get uses SNMP Get to fetch precise OIDs. it will split it into
-// multiple requests if there are more nodes than max-oids.a
+// multiple requests if there are more nodes than max-oids.
 func (s *Session) Get(nodes []svipul.Node, cb func(pdu gosnmp.SnmpPDU) error) error {
 	if len(nodes) < 1 {
 		return fmt.Errorf("refusing to carry out GET for 0 nodes")
@@ -187,7 +187,7 @@ func (s *Session) BulkWalk(nodes []svipul.Node, cb func(pdu gosnmp.SnmpPDU) erro
 	return nil
 }
 
-func NewSession(target string, community string) (*Session, error) {
+func NewSession(target, community string) (*Session, error) {
 	var s Session
 	s.Target = target
 	s.Community = community

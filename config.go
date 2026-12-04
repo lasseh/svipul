@@ -25,8 +25,9 @@ package svipul
 
 import (
 	"fmt"
-	"github.com/BurntSushi/toml"
 	"time"
+
+	"github.com/BurntSushi/toml"
 )
 
 type conf struct {

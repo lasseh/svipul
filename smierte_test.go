@@ -94,6 +94,20 @@ func TestLoading(t *testing.T) {
 		t.Errorf("expected node qualified to be `%s', got: %s", sysName543, node.Qualified)
 	}
 
+	// a numeric OID outside the loaded MIBs resolves to its nearest
+	// parent and keeps its own form: numeric in, numeric out
+	juniper := "1.3.6.1.4.1.2636.3.1.13.1.5"
+	node, err = smierte.Lookup(juniper)
+	if err != nil {
+		t.Errorf("failed to lookup %s: %v", juniper, err)
+	}
+	if node.Numeric != "1.3.6.1.4.1" {
+		t.Errorf("expected node numeric to be `1.3.6.1.4.1', got: %s", node.Numeric)
+	}
+	if node.Qualified != juniper {
+		t.Errorf("expected node qualified to be `%s', got: %s", juniper, node.Qualified)
+	}
+
 	// test failure
 	node, err = smierte.Lookup("blatsysName543")
 	if err == nil {
