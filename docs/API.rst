@@ -336,6 +336,9 @@ A work horse, used to fetch data from a table using GET (BULK GET). It will
 build and cache a map of elements to indexes based on a key behind the
 scenes. If no key is provided "ifName" is assumed.
 
+The key column must hold strings (octet strings, IP addresses or OIDs). An
+order whose key names a numeric column, such as ``ifIndex``, fails.
+
 Example::
 
         {
