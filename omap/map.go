@@ -25,10 +25,11 @@ package omap
 
 import (
 	"fmt"
+	"time"
+
 	"github.com/gosnmp/gosnmp"
 	"github.com/telenornms/svipul"
 	"github.com/telenornms/svipul/smierte"
-	"time"
 )
 
 // OMap is a two-way map of index to name, the typical case is ifIndex to
@@ -64,9 +65,13 @@ func BuildOMap(w svipul.Walker, oid string) (*OMap, error) {
 func (m *OMap) walkCB(pdu gosnmp.SnmpPDU) error {
 	idx := pdu.Name[len(m.Oid.Numeric)+2:]
 	var ifN string
-	ifN, ok := pdu.Value.(string)
-	if !ok {
-		ifN = string(pdu.Value.([]byte))
+	switch v := pdu.Value.(type) {
+	case string:
+		ifN = v
+	case []byte:
+		ifN = string(v)
+	default:
+		return fmt.Errorf("key column %s has a non-string value at %s: %T", m.Oid.Key, pdu.Name, pdu.Value)
 	}
 	m.IdxToName[idx] = ifN
 	m.NameToIdx[ifN] = idx
