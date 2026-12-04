@@ -21,6 +21,8 @@
  * 02110-1301  USA
  */
 
+// Package session is the SNMP side of svipul: GET and bulk walk against
+// one target, on top of gosnmp.
 package session
 
 import (
@@ -33,6 +35,7 @@ import (
 	"github.com/telenornms/svipul/smierte"
 )
 
+// Session is an SNMP connection to one target.
 type Session struct {
 	S         *gosnmp.GoSNMP
 	Target    string
@@ -53,18 +56,19 @@ func (s *Session) init() error {
 	gs.Target = s.Target
 	err := gs.Connect()
 	if err != nil {
-		return fmt.Errorf("snmp connect: %w\n", err)
+		return fmt.Errorf("snmp connect: %w", err)
 	}
 	s.S = &gs
 	return nil
 }
 
+// Finalize closes the connection.
 func (s *Session) Finalize() {
 	s.S.Conn.Close()
 }
 
 // Get uses SNMP Get to fetch precise OIDs. it will split it into
-// multiple requests if there are more nodes than max-oids.a
+// multiple requests if there are more nodes than max-oids.
 func (s *Session) Get(nodes []smierte.Node, cb func(pdu gosnmp.SnmpPDU) error) error {
 	if len(nodes) < 1 {
 		return fmt.Errorf("refusing to carry out GET for 0 nodes")
@@ -85,10 +89,7 @@ func (s *Session) Get(nodes []smierte.Node, cb func(pdu gosnmp.SnmpPDU) error) e
 	}
 	runs := 0
 	for i := 0; i < len(oids); i += 50 {
-		end := i + 50
-		if end > len(oids) {
-			end = len(oids)
-		}
+		end := min(i+50, len(oids))
 		err := s.get(oids[i:end], cb)
 		if err != nil {
 			return fmt.Errorf("oid get failed: %w", err)
@@ -191,7 +192,8 @@ func (s *Session) BulkWalk(nodes []smierte.Node, cb func(pdu gosnmp.SnmpPDU) err
 	return nil
 }
 
-func NewSession(target string, community string) (*Session, error) {
+// NewSession connects to target with the given community.
+func NewSession(target, community string) (*Session, error) {
 	var s Session
 	s.Target = target
 	s.Community = community

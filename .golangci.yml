@@ -1,0 +1,47 @@
+version: "2"
+linters:
+  enable:
+    - errname
+    - errorlint
+    - exhaustive
+    - goconst
+    - gocritic
+    - godot
+    - misspell
+    - noctx
+    - prealloc
+    - revive
+    - unconvert
+    - unparam
+    - wastedassign
+  settings:
+    errcheck:
+      exclude-functions:
+        # log.go wraps it nine times; a failed log write has nowhere to go.
+        - log.Output
+    exhaustive:
+      default-signifies-exhaustive: true
+    gocritic:
+      enabled-tags:
+        - diagnostic
+        - style
+        - performance
+    revive:
+      # Listing any rule turns off the default ones unless this is set.
+      enable-default-rules: true
+      rules:
+        - name: unexported-return
+          disabled: true
+  exclusions:
+    presets:
+      - std-error-handling
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+formatters:
+  enable:
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - github.com/

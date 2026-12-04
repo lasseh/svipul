@@ -42,6 +42,8 @@ import (
 	"os"
 )
 
+// Init sets the log format: time only, or time, file and line when
+// Config.Debug is set.
 func Init() {
 	d := log.Default()
 	if Config.Debug {
@@ -52,45 +54,54 @@ func Init() {
 
 }
 
+// Log writes a message, formatted like fmt.Sprint.
 func Log(v ...any) {
 	log.Output(2, fmt.Sprint(v...))
 }
 
+// Logf writes a message, formatted like fmt.Sprintf.
 func Logf(format string, v ...any) {
 	log.Output(2, fmt.Sprintf(format, v...))
 }
 
+// Logln writes a message, formatted like fmt.Sprintln.
 func Logln(v ...any) {
 	log.Output(2, fmt.Sprintln(v...))
 }
 
+// Fatal is Log followed by exit status 1.
 func Fatal(v ...any) {
 	log.Output(2, fmt.Sprint(v...))
 	os.Exit(1)
 }
 
+// Fatalf is Logf followed by exit status 1.
 func Fatalf(format string, v ...any) {
 	log.Output(2, fmt.Sprintf(format, v...))
 	os.Exit(1)
 }
 
+// Fatalln is Logln followed by exit status 1.
 func Fatalln(v ...any) {
 	log.Output(2, fmt.Sprintln(v...))
 	os.Exit(1)
 }
 
+// Debug is Log, but only when Config.Debug is set.
 func Debug(v ...any) {
 	if Config.Debug {
 		log.Output(2, fmt.Sprint(v...))
 	}
 }
 
+// Debugf is Logf, but only when Config.Debug is set.
 func Debugf(format string, v ...any) {
 	if Config.Debug {
 		log.Output(2, fmt.Sprintf(format, v...))
 	}
 }
 
+// Debugln is Logln, but only when Config.Debug is set.
 func Debugln(v ...any) {
 	if Config.Debug {
 		log.Output(2, fmt.Sprintln(v...))

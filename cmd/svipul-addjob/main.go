@@ -21,6 +21,8 @@
  * 02110-1301  USA
  */
 
+// svipul-addjob publishes order files to the svipul queue, once or in a
+// loop.
 package main
 
 import (
@@ -37,11 +39,11 @@ import (
 var sleeptime = flag.Duration("sleep", -time.Second, "sleep between iterations, negative value means only one execution")
 var delay = flag.Duration("delay", -time.Second, "delay between individual orders, negative value means only one execution")
 var expire = flag.Duration("ttl", 30*time.Second, "expiry time. Minimum: 1ms")
-var amqpUrl = flag.String("broker", "amqp://guest:guest@localhost:5672/", "AMQP broker-url to connect to")
+var amqpURL = flag.String("broker", "amqp://guest:guest@localhost:5672/", "AMQP broker-url to connect to")
 
 func main() {
 	flag.Parse()
-	conn, err := amqp.Dial(*amqpUrl)
+	conn, err := amqp.Dial(*amqpURL)
 	if err != nil {
 		svipul.Fatalf("failed to connect to rabbitMQ: %s", err)
 	}
@@ -65,14 +67,12 @@ func main() {
 	if err != nil {
 		svipul.Fatalf("failed to declare a queue: %s", err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
 	flag.Parse()
 	if expire.Milliseconds() < 1 {
 		svipul.Fatalf("TTL must be at least 1ms")
 	}
-	var bs [][]byte
 	args := flag.Args()
+	bs := make([][]byte, 0, len(args))
 	if len(os.Args) < 1 {
 		svipul.Fatalf("no order-file supplied")
 	}
@@ -87,6 +87,9 @@ func main() {
 	svipul.Debugf("expire: %s", ttl)
 	for {
 		for idx, b := range bs {
+			// One timeout per publish: amqp091 honours the context, so
+			// a shared one would end every loop after 5 seconds.
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			err = ch.PublishWithContext(ctx,
 				"",     // exchange
 				q.Name, // routing key
@@ -95,8 +98,9 @@ func main() {
 				amqp.Publishing{
 					ContentType: "text/json",
 					Expiration:  ttl,
-					Body:        []byte(b),
+					Body:        b,
 				})
+			cancel()
 			if err != nil {
 				svipul.Fatalf("failed to publish a message: %s", err)
 			}
@@ -108,7 +112,7 @@ func main() {
 		}
 		if *sleeptime < 0 {
 			svipul.Logf("negative sleeptime, exiting after 1 publish")
-			os.Exit(0)
+			return
 		}
 		svipul.Logf("Sleeping %s", sleeptime)
 		time.Sleep(*sleeptime)

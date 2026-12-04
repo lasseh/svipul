@@ -12,6 +12,8 @@ ARCH:=$(shell uname -m)
 
 binaries: svipul-snmp svipul-addjob
 
+build: binaries
+
 man: svipul-snmp.1 svipul-addjob.1
 
 all: binaries man
@@ -80,8 +82,13 @@ clean:
 	@echo 💩Cleaning up
 	@rm -f svipul-snmp svipul-addjob
 	@rm -f svipul-snmp.1 svipul-addjob.1
+	@rm -rf agenttest
 
-check: test fmtcheck vet
+check: test fmtcheck vet lint
+
+lint:
+	@echo 🧹 Linting
+	@golangci-lint run ./...
 
 mibs:
 	@echo ✊ Grabbing mibs
@@ -100,7 +107,12 @@ fmtfix:
 
 test:
 	@echo 🧐 Testing, without SQL-tests
-	@go test -short ./...
+	@go test -race -short ./...
+
+agenttest:
+	@echo 🐳 Running the vm example orders against snmpd and RabbitMQ in docker
+	@GOOS=linux CGO_ENABLED=0 go build -o agenttest/bin/ ./cmd/svipul-snmp ./cmd/svipul-addjob
+	@docs/snmpd-testing/docker/run.sh agenttest/bin agenttest/out
 
 bench:
 	@echo 🏋 Benchmarking
@@ -112,6 +124,27 @@ covergui:
 	@echo 💡 Generating HTML coverage report and opening browser
 	@go tool cover -html coverage.out
 
+upgrade:
+	@echo 🚀 Upgrading the go line and every dependency
+	@go get go@latest
+	@go get -u ./...
+	@# gosmi v0.4.4 panics parsing MIBs with a newer participle (TestLoading)
+	@go get github.com/alecthomas/participle@v0.4.1
+	@go mod tidy
+
+tidy:
+	@echo 🧽 Checking that go.mod and go.sum are tidy
+	@go mod tidy
+	@git diff --exit-code go.mod go.sum
+
+vulncheck:
+	@echo 🛡 Scanning for known vulnerabilities
+	@govulncheck ./...
+
+fix:
+	@echo 🪄 Applying go fix modernizers
+	@go fix ./...
+
 FORCE:
 
-.PHONY: clean test bench help install rpm release
+.PHONY: clean test bench help install rpm release upgrade tidy vulncheck fix lint build agenttest

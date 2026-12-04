@@ -30,7 +30,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
-	"math/rand"
+	"math/rand/v2"
 	"net/url"
 	"regexp"
 	"strings"
@@ -51,21 +51,21 @@ import (
 	"github.com/telenornms/svipul/smierte"
 )
 
-// Task is tied to a single SNMP run/walk and a single host
+// Task is tied to a single SNMP run/walk and a single host.
 type Task struct {
 	OMap   *omap.OMap    // Engine populates uniquely for each target
 	Metric skogul.Metric // New metric for each run.
 	Result ResolveM
 }
 
-// Engine is semi-global state for SNMP, including a "cached" OMap ... map
+// Engine is semi-global state for SNMP, including a "cached" OMap ... map.
 type Engine struct {
 	Skogul *sconfig.Config                  // output
 	mu     sync.Mutex                       // guards OMap, which every worker shares
 	OMap   map[string]map[string]*omap.OMap // Caches/stores looked up/built omaps
 }
 
-// Init reads configuration and whatnot for the engine
+// Init reads configuration and whatnot for the engine.
 func (e *Engine) Init(sc string) error {
 	var err error
 	e.Skogul, err = sconfig.Path(sc)
@@ -83,8 +83,8 @@ func (e *Engine) Init(sc string) error {
 	return nil
 }
 
-// GetOmap builds an omap on demand, or returns an already built one
-func (e *Engine) GetOmap(target string, key string, sess *session.Session) (*omap.OMap, error) {
+// GetOmap builds an omap on demand, or returns an already built one.
+func (e *Engine) GetOmap(target, key string, sess *session.Session) (*omap.OMap, error) {
 	e.mu.Lock()
 	o := e.OMap[target][key]
 	if o != nil && time.Since(o.Timestamp) > svipul.Config.MaxMapAge {
@@ -113,7 +113,7 @@ func (e *Engine) GetOmap(target string, key string, sess *session.Session) (*oma
 
 // ClearOmap clears/nukes/empties the map cache for a target/key combo. If
 // the key is blank, ALL maps for that target is cleared.
-func (e *Engine) ClearOmap(target string, key string) error {
+func (e *Engine) ClearOmap(target, key string) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if key == "" {
@@ -135,7 +135,7 @@ func (e *Engine) ClearOmap(target string, key string) error {
 //
 // TODO: This needs to be split up and possibly refactored. It's a bit of a
 // beast.
-func (e *Engine) Run(o Order) error {
+func (e *Engine) Run(o Order) error { //nolint:gocritic // hugeParam: by value, Run defaults o.Key on its own copy
 	host, err := inventory.LockHost(o.Target)
 	if err != nil {
 		return fmt.Errorf("unable to acquire host lock: %w", err)
@@ -144,7 +144,7 @@ func (e *Engine) Run(o Order) error {
 	if o.Mode == ClearMap {
 		return e.ClearOmap(o.Target, o.Key)
 	}
-	if o.Elements != nil && len(o.Elements) > 0 {
+	if len(o.Elements) > 0 {
 		if o.Key == "" {
 			svipul.Debugf("elements provided, but not key. Assuming ifName")
 			o.Key = "ifName"
@@ -211,13 +211,14 @@ func (e *Engine) Run(o Order) error {
 	if len(m) < 1 {
 		return fmt.Errorf("trying to start rul with 0 oids?")
 	}
-	t.Metric.Metadata = make(map[string]interface{})
+	t.Metric.Metadata = make(map[string]any)
 	t.Metric.Metadata["target"] = o.Target
 	if o.ID != "" {
 		t.Metric.Metadata["id"] = o.ID
 	}
-	t.Metric.Data = make(map[string]interface{})
-	if o.Mode == GetElements {
+	t.Metric.Data = make(map[string]any)
+	switch o.Mode {
+	case GetElements:
 		nym := make([]smierte.Node, 0, len(m)*len(o.Elements))
 		for _, oid := range m {
 			for _, e := range o.Elements {
@@ -226,7 +227,7 @@ func (e *Engine) Run(o Order) error {
 					if match {
 						eid := einner
 						nynode := oid
-						nynode.Qualified = nynode.Qualified + fmt.Sprintf(".%s", eid)
+						nynode.Qualified += fmt.Sprintf(".%s", eid)
 						nym = append(nym, nynode)
 					}
 
@@ -234,11 +235,11 @@ func (e *Engine) Run(o Order) error {
 			}
 		}
 		err = sess.Get(nym, t.bwCB)
-	} else if o.Mode == Walk {
+	case Walk:
 		err = sess.BulkWalk(m, t.bwCB)
-	} else if o.Mode == Get {
+	case Get:
 		err = sess.Get(m, t.bwCB)
-	} else {
+	default:
 		return fmt.Errorf("unsupported mode")
 	}
 	if err != nil {
@@ -254,8 +255,8 @@ func (e *Engine) Run(o Order) error {
 	return nil
 }
 
-// saveNode stores a result
-func (t *Task) saveNode(pdu gosnmp.SnmpPDU, v interface{}) error {
+// saveNode stores a result.
+func (t *Task) saveNode(pdu gosnmp.SnmpPDU, v any) error {
 	if t.Result == OID {
 		t.Metric.Data[pdu.Name] = v
 		return nil
@@ -273,7 +274,7 @@ func (t *Task) saveNode(pdu gosnmp.SnmpPDU, v interface{}) error {
 			trailer = "0"
 		} else {
 			trailer = pdu.Name[len(n.Numeric)+1:][1:]
-			if len(trailer) > 0 {
+			if trailer != "" {
 				if t.OMap != nil && t.OMap.IdxToName[trailer] != "" {
 					trailer = t.OMap.IdxToName[trailer]
 				}
@@ -284,9 +285,9 @@ func (t *Task) saveNode(pdu gosnmp.SnmpPDU, v interface{}) error {
 	}
 
 	if t.Metric.Data[element] == nil {
-		t.Metric.Data[element] = make(map[string]interface{})
+		t.Metric.Data[element] = make(map[string]any)
 	}
-	(t.Metric.Data[element].(map[string]interface{}))[name] = v
+	(t.Metric.Data[element].(map[string]any))[name] = v
 	return nil
 }
 
@@ -299,7 +300,7 @@ func (t *Task) saveNode(pdu gosnmp.SnmpPDU, v interface{}) error {
 // if present, but NOT if it isn't present, because the default is
 // atrocious.
 func (t *Task) bwCB(pdu gosnmp.SnmpPDU) error {
-	var v interface{}
+	var v any
 	node, err := smierte.Lookup(pdu.Name)
 	if err != nil {
 		svipul.Logf("PDU/Node lookup failed during callback: %v", err)
@@ -308,17 +309,14 @@ func (t *Task) bwCB(pdu gosnmp.SnmpPDU) error {
 		return t.saveNode(pdu, pdu.Value)
 	}
 	foo := node.Type.FormatValue(pdu.Value)
-	if node.Type.BaseType == types.BaseTypeUnknown ||
-		node.Type.BaseType == types.BaseTypeObjectIdentifier ||
-		node.Type.BaseType == types.BaseTypeEnum ||
-		node.Type.BaseType == types.BaseTypeBits ||
-		node.Type.BaseType == types.BaseTypePointer {
+	switch node.Type.BaseType {
+	case types.BaseTypeUnknown, types.BaseTypeObjectIdentifier, types.BaseTypeEnum, types.BaseTypeBits, types.BaseTypePointer:
 		v = foo.Formatted
-	} else if node.Type.BaseType == types.BaseTypeOctetString {
+	case types.BaseTypeOctetString:
 		if node.Type.Format == "" {
-			switch foo.Raw.(type) {
+			switch raw := foo.Raw.(type) {
 			case string:
-				v = foo.Raw
+				v = raw
 			case []uint8:
 				// This one is a bit iffy, since I
 				// don't know if there are
@@ -326,14 +324,14 @@ func (t *Task) bwCB(pdu gosnmp.SnmpPDU) error {
 				// there, but I _do_ know
 				// hrSWInstalledName will fail to
 				// render sensibly without it.
-				v = string(foo.Raw.([]uint8))
+				v = string(raw)
 			default:
 				v = foo.Formatted
 			}
 		} else {
 			v = foo.Formatted
 		}
-	} else {
+	default:
 		v = pdu.Value
 	}
 
@@ -423,7 +421,7 @@ func (r ResolveM) MarshalJSON() ([]byte, error) {
 	case Resolve:
 		return []byte("\"Resolve\""), nil
 	default:
-		return []byte("\"\""), fmt.Errorf("invalid resolve mode %d!", r)
+		return []byte("\"\""), fmt.Errorf("invalid resolve mode %d", r)
 	}
 }
 
@@ -473,7 +471,7 @@ func (m Mode) MarshalJSON() ([]byte, error) {
 	case ClearMap:
 		return []byte("\"ClearMap\""), nil
 	default:
-		return []byte("\"\""), fmt.Errorf("invalid mode %d!", m)
+		return []byte("\"\""), fmt.Errorf("invalid mode %d", m)
 	}
 }
 
@@ -490,7 +488,7 @@ func (e *Engine) Listener(c chan Order, name string) {
 			}
 			svipul.Logf("[%2s]: %-15s FAIL %s: %s (requeue: %v)", name, order, since.String(), err, requeue)
 			if requeue {
-				delayR := rand.Int() % 10
+				delayR := rand.IntN(10)
 				d := time.Second*1 + time.Second*time.Duration(delayR)
 				svipul.Debugf("Sleeping %v before NACK/requeue", d)
 				time.Sleep(d)
@@ -525,17 +523,17 @@ func main() {
 	if err != nil {
 		svipul.Fatalf("Couldn't initialize engine: %s", err)
 	}
-	c := make(chan Order, 0)
-	for i := 0; i < svipul.Config.Workers; i++ {
+	c := make(chan Order)
+	for i := range svipul.Config.Workers {
 		go e.Listener(c, fmt.Sprintf("%d", i))
 		time.Sleep(time.Microsecond * 20)
 	}
 	svipul.Logf("Started %d workers", svipul.Config.Workers)
-	amUrl, err := url.Parse(svipul.Config.Broker)
+	amURL, err := url.Parse(svipul.Config.Broker)
 	if err != nil {
 		svipul.Fatalf("Can't parse broker url: %s", err)
 	}
-	svipul.Debugf("Connecting to broker: %v", amUrl.Redacted())
+	svipul.Debugf("Connecting to broker: %v", amURL.Redacted())
 	conn, err := amqp.Dial(svipul.Config.Broker)
 	if err != nil {
 		svipul.Fatalf("can't connect to broker: %s", err)
@@ -582,7 +580,9 @@ func main() {
 		err = json.Unmarshal(d.Body, &order)
 		if err != nil {
 			svipul.Logf("order json unmarshal: %s", err)
-			d.Reject(false)
+			if err2 := d.Reject(false); err2 != nil {
+				svipul.Logf("Reject failed: %s", err2)
+			}
 			continue
 		}
 		order.delivery = d

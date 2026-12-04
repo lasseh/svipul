@@ -31,12 +31,14 @@ package inventory
 
 import (
 	"fmt"
-	"github.com/telenornms/svipul"
 	"sync"
+
+	"github.com/telenornms/svipul"
 )
 
 var targets sync.Map
 
+// Host is a locked target and the SNMP community to use for it.
 type Host struct {
 	Address   string
 	Community string
