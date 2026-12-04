@@ -26,7 +26,8 @@ and transformations, making Svipul storage-agnostic.
 Testing
 -------
 
-Install go, make and RabbitMQ.
+Install go, make and RabbitMQ. The ``go`` line in ``go.mod`` is the oldest
+Go that builds this; Go 1.21 or newer downloads that version on its own.
 
 Run ``make`` (or ``make install``).
 

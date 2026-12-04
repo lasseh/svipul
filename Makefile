@@ -112,6 +112,23 @@ covergui:
 	@echo 💡 Generating HTML coverage report and opening browser
 	@go tool cover -html coverage.out
 
+upgrade:
+	@echo 🚀 Upgrading the go line and every dependency
+	@go get go@latest
+	@go get -u ./...
+	@# gosmi v0.4.4 panics parsing MIBs with a newer participle (TestLoading)
+	@go get github.com/alecthomas/participle@v0.4.1
+	@go mod tidy
+
+tidy:
+	@echo 🧽 Checking that go.mod and go.sum are tidy
+	@go mod tidy
+	@git diff --exit-code go.mod go.sum
+
+vulncheck:
+	@echo 🛡 Scanning for known vulnerabilities
+	@govulncheck ./...
+
 FORCE:
 
-.PHONY: clean test bench help install rpm release
+.PHONY: clean test bench help install rpm release upgrade tidy vulncheck

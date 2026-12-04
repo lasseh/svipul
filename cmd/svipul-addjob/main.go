@@ -65,8 +65,6 @@ func main() {
 	if err != nil {
 		svipul.Fatalf("failed to declare a queue: %s", err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
 	flag.Parse()
 	if expire.Milliseconds() < 1 {
 		svipul.Fatalf("TTL must be at least 1ms")
@@ -87,6 +85,9 @@ func main() {
 	svipul.Debugf("expire: %s", ttl)
 	for {
 		for idx, b := range bs {
+			// One timeout per publish: amqp091 honours the context, so
+			// a shared one would end every loop after 5 seconds.
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			err = ch.PublishWithContext(ctx,
 				"",     // exchange
 				q.Name, // routing key
@@ -97,6 +98,7 @@ func main() {
 					Expiration:  ttl,
 					Body:        []byte(b),
 				})
+			cancel()
 			if err != nil {
 				svipul.Fatalf("failed to publish a message: %s", err)
 			}
