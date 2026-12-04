@@ -51,8 +51,3 @@ empty on Alpine.
 To compare two builds, run ``docker/run.sh <dir with linux binaries>
 <output dir>`` once for each and diff the two output directories. Counters,
 the host name and the order of the metrics differ from run to run.
-
-RabbitMQ 4.4 refuses the kind of queue svipul declares, one that is neither
-durable nor exclusive, unless
-``deprecated_features.permit.transient_nonexcl_queues`` is set.
-``docker/compose.yml`` sets it.

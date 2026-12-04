@@ -10,9 +10,6 @@ services:
       # Not guest: RabbitMQ only lets guest in from localhost.
       RABBITMQ_DEFAULT_USER: svipul
       RABBITMQ_DEFAULT_PASS: svipul
-    configs:
-      - source: rabbitmq
-        target: /etc/rabbitmq/conf.d/20-svipul.conf
     healthcheck:
       test: rabbitmq-diagnostics -q check_port_connectivity
       interval: 2s
@@ -51,11 +48,6 @@ services:
         condition: service_healthy
 
 configs:
-  rabbitmq:
-    content: |
-      # svipul declares its queue neither durable nor exclusive. RabbitMQ
-      # 4.4 refuses that unless this is set.
-      deprecated_features.permit.transient_nonexcl_queues = true
   snmp:
     content: |
       Debug=true

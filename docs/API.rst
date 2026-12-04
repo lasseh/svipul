@@ -4,6 +4,20 @@ Svipul API
 The Svipul API works by accepting orders over a RabbitMQ queue, and sending
 the reply using Skogul (as a library).
 
+The queue
+---------
+
+Orders are published to the default exchange with the routing key
+``svipul``. The worker declares the queue ``svipul`` as durable. Anything
+else that declares it has to declare it the same way, or RabbitMQ refuses
+the declaration.
+
+Older versions declared the queue without durable, which RabbitMQ 4.4
+refuses. A broker that still holds that queue refuses the durable one too
+(``PRECONDITION_FAILED - inequivalent arg 'durable'``), so delete it once
+before starting the new worker: ``rabbitmqctl delete_queue svipul``. Orders
+waiting in it are lost, and a worker that is still running exits.
+
 
 ``svipul-api``
 --------------
