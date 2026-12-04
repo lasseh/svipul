@@ -27,7 +27,7 @@ import (
 	"testing"
 
 	"github.com/gosnmp/gosnmp"
-	"github.com/telenornms/svipul"
+	"github.com/telenornms/svipul/smierte"
 )
 
 func TestWalkCB(t *testing.T) {
@@ -47,7 +47,7 @@ func TestWalkCB(t *testing.T) {
 			m := &OMap{
 				IdxToName: make(map[string]string),
 				NameToIdx: make(map[string]string),
-				Oid:       svipul.Node{Key: "ifName", Numeric: ifName},
+				Oid:       smierte.Node{Key: "ifName", Numeric: ifName},
 			}
 			err := m.walkCB(gosnmp.SnmpPDU{Name: "." + ifName + ".501", Value: tc.value})
 			if (err != nil) != tc.wantErr {

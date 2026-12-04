@@ -37,11 +37,20 @@ import (
 type OMap struct {
 	IdxToName map[string]string
 	NameToIdx map[string]string
-	Oid       svipul.Node // OID used to build the map, e.g.: ifName
-	Timestamp time.Time   // When was the map created?
+	Oid       smierte.Node // OID used to build the map, e.g.: ifName
+	Timestamp time.Time    // When was the map created?
 }
 
-func BuildOMap(w svipul.Walker, oid string) (*OMap, error) {
+// Walker is an interface for performing a BulkWalk, without having to
+// worry about the underlying session. Today, only the session-subpackage
+// and session.Session type implements it. It's tied to both a Node and a
+// gosnmp.SnmpPDU type, so it is SNMP-only. That is why it lives here, with
+// its one user, and not in the root package that all collectors share.
+type Walker interface {
+	BulkWalk(node []smierte.Node, cb func(pdu gosnmp.SnmpPDU) error) error
+}
+
+func BuildOMap(w Walker, oid string) (*OMap, error) {
 	m := &OMap{}
 	var err error
 	m.IdxToName = make(map[string]string)
@@ -54,7 +63,7 @@ func BuildOMap(w svipul.Walker, oid string) (*OMap, error) {
 	if m.Oid.Numeric == "" {
 		return nil, fmt.Errorf("what happened with mib.Lookup? m.Oid: %#v", m.Oid)
 	}
-	err = w.BulkWalk([]svipul.Node{m.Oid}, m.walkCB)
+	err = w.BulkWalk([]smierte.Node{m.Oid}, m.walkCB)
 	since := time.Since(m.Timestamp).Round(time.Millisecond * 100)
 	if err == nil {
 		svipul.Debugf("omap built with %d elements in %s", len(m.IdxToName), since.String())

@@ -30,6 +30,7 @@ import (
 
 	"github.com/gosnmp/gosnmp"
 	"github.com/telenornms/svipul"
+	"github.com/telenornms/svipul/smierte"
 )
 
 type Session struct {
@@ -64,7 +65,7 @@ func (s *Session) Finalize() {
 
 // Get uses SNMP Get to fetch precise OIDs. it will split it into
 // multiple requests if there are more nodes than max-oids.a
-func (s *Session) Get(nodes []svipul.Node, cb func(pdu gosnmp.SnmpPDU) error) error {
+func (s *Session) Get(nodes []smierte.Node, cb func(pdu gosnmp.SnmpPDU) error) error {
 	if len(nodes) < 1 {
 		return fmt.Errorf("refusing to carry out GET for 0 nodes")
 	}
@@ -136,7 +137,7 @@ func (s *Session) get(oids []string, cb func(pdu gosnmp.SnmpPDU) error) error {
 
 // BulkWalk uses SNMP GetBulk to fetch one or more column/table, calling cb
 // for each pdu received.
-func (s *Session) BulkWalk(nodes []svipul.Node, cb func(pdu gosnmp.SnmpPDU) error) error {
+func (s *Session) BulkWalk(nodes []smierte.Node, cb func(pdu gosnmp.SnmpPDU) error) error {
 	oids := make([]string, 0, len(nodes))
 	originals := make([]string, 0, len(nodes))
 	for _, a := range nodes {
