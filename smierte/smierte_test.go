@@ -34,7 +34,7 @@ import (
 )
 
 func TestMain(m *testing.M) {
-	mods := []string{"IF-MIB", "SNMPv2-MIB", "HOST-RESOURCES-MIB", "EtherLike-MIB", "IP-MIB"}
+	mods := []string{"IF-MIB", "SNMPv2-MIB", "HOST-RESOURCES-MIB", "EtherLike-MIB", "IP-MIB", "IEEE8023-LAG-MIB"}
 	if err := smierte.Init(mods, []string{"../mibs/modules"}); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
@@ -92,6 +92,8 @@ func TestValue(t *testing.T) {
 		{"enum", "ifOperStatus.501", 1, "up(1)"},
 		{"enum, value not in the MIB", "ifOperStatus.501", 9, "unknown(9)"},
 		{"bits", "dot3ControlFunctionsSupported.7", []byte{0x80}, "80[pause(0)]"},
+		{"bits from a textual convention", "dot3adAggPortActorAdminState.7", []byte{0xa0, 0x01}, "A0 01"},
+		{"bits sent as an integer", "dot3ControlFunctionsSupported.7", 128, 128},
 		{"oid stays as it came", "sysObjectID.0", agentOID, agentOID},
 		{"octet string with DisplayHint 1x:", "ifPhysAddress.501", mac, "36:e9:f1:4f:ab:45"},
 		{"octet string with DisplayHint 255a", "sysName.0", []byte("sw1"), "sw1"},

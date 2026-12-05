@@ -152,6 +152,21 @@ func (n *Node) Value(v any) any {
 	if n.typ == nil {
 		return v
 	}
+	// On the wire BITS are bytes and an enum is an integer, and gosmi
+	// gets both wrong when the two do not agree with the MIB.
+	_, octets := v.([]byte)
+	switch {
+	case n.typ.BaseType == types.BaseTypeEnum && octets:
+		// BITS from a textual convention (LacpState), which gosmi
+		// calls an enum and formats to a blank. It has the names
+		// of the bits but not their numbers, so this is the hex of
+		// the bytes without names, which beats the wrong names.
+		return models.GetBitsFormatted(v, models.FormatAll).Formatted
+	case n.typ.BaseType == types.BaseTypeBits && !octets:
+		// A device that sends something else for BITS. gosmi panics
+		// on it, and that would take every worker down.
+		return v
+	}
 	foo := n.typ.FormatValue(v)
 	switch n.typ.BaseType {
 	case types.BaseTypeObjectIdentifier:

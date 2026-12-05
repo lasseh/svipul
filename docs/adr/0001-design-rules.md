@@ -234,7 +234,10 @@ Codes are not reused. Fixed, and gone from the list:
   and finding the index moved into `smierte` in the same change
   (`Node.Value`, `Node.Index`), and nothing outside it imports gosmi (R16).
   G15: a value of type OBJECT IDENTIFIER is sent on as the text gosnmp
-  gives (`.1.3.6.1.4.1.8072.3.2.10`), not as a blank string.
+  gives (`.1.3.6.1.4.1.8072.3.2.10`), not as a blank string. Half of G16:
+  BITS from a textual convention were blank too and are hex now. A BITS
+  value that does not arrive as bytes is passed on as it came; gosmi
+  panicked on it, which ends the process.
 
 - **G3.** The host lock is per process (`inventory/inventory.go:39`). Two
   workers can poll the same target at once (R6).
@@ -254,11 +257,12 @@ Codes are not reused. Fixed, and gone from the list:
 G16 and G17 are bugs found on 2026-12-05, while the decoding moved into
 `smierte`. They are older than that move.
 
-- **G16.** A BITS value whose type is a textual convention comes out blank
-  too (R13): gosmi reports `LacpState`, the type of
-  `dot3adAggPortActorAdminState`, as an enum. BITS defined on the object
-  itself render (`80[pause(0)]`). Seen in a test with a made-up value, not
-  against a device.
+- **G16.** A BITS value whose type is a textual convention (`LacpState`, the
+  type of `dot3adAggPortActorAdminState`) is sent on as hex without the names
+  of its bits: `A0`, where BITS defined on the object itself give
+  `80[pause(0)]` (R13). gosmi 0.4.4 reads such a type as an enum and drops
+  the numbers of the bits, so the names cannot be placed. Seen in a test with
+  a made-up value, not against a device.
 - **G17.** A `Walk` of a numeric OID that is not in the loaded MIBs walks the
   nearest parent that is. `BulkWalk` starts from `Node.Numeric`, the node
   that was found, and not from the OID that was ordered
