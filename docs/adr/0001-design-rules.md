@@ -221,7 +221,8 @@ replaceable. Anything that needs knowledge of the wider system stays outside it.
 Places where the code does not meet the rules. Fix them; do not copy them.
 Codes are not reused. G1, G9, G11 and G12 were fixed on 2026-12-04 (3215dd5,
 5b38fe2, 05751d6, 7e3caf7) and are gone from the list. G2 was fixed on
-2026-12-05: the worker tries the broker again every 5 seconds (D2).
+2026-12-05: the worker tries the broker again every 5 seconds (D2). G14 was
+fixed the same day: a walk now ends at `EndOfMibView` instead of failing.
 
 - **G3.** The host lock is per process (`inventory/inventory.go:39`). Two
   workers can poll the same target at once (R6).
@@ -244,16 +245,13 @@ Codes are not reused. G1, G9, G11 and G12 were fixed on 2026-12-04 (3215dd5,
 - **G10.** The module path is still `github.com/telenornms/svipul`, and the
   man pages, unit file and RPM spec link to the telenornms repository (D1).
 
-G13 and G14 are bugs found in the architecture review of 2026-12-04.
+G13 is a bug found in the architecture review of 2026-12-04.
 
 - **G13.** The `smierte` cache is keyed on the raw input and every PDU name is
   looked up (`cmd/svipul-snmp/main.go:267`, `:304`), so it holds one entry
   per instance OID ever seen, with no age limit and no clear (R15). This is
   the cost of dropping `mapback` in f660729. The fix belongs inside
   `smierte`, not back in the callers (R17). Read, not run.
-- **G14.** `Session.BulkWalk` fails the whole walk on any `EndOfMibView`
-  varbind (`session/session.go:166-168`), so a column near the end of an
-  agent's view cannot be walked. Read, not run.
 
 ## Decisions
 

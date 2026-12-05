@@ -163,7 +163,11 @@ func (s *Session) BulkWalk(nodes []smierte.Node, cb func(pdu gosnmp.SnmpPDU) err
 			return fmt.Errorf("response error: %s", result.Error)
 		}
 		for _, pdu := range result.Variables {
-			if pdu.Type == gosnmp.EndOfMibView || pdu.Type == gosnmp.NoSuchObject || pdu.Type == gosnmp.NoSuchInstance {
+			if pdu.Type == gosnmp.EndOfMibView {
+				// The agent has nothing after this OID: the column is done.
+				continue
+			}
+			if pdu.Type == gosnmp.NoSuchObject || pdu.Type == gosnmp.NoSuchInstance {
 				return fmt.Errorf("walk issues with pdu, type: %v", pdu.Type)
 			}
 			found := false
