@@ -188,7 +188,7 @@ func (e *Engine) Run(o Order) error { //nolint:gocritic // hugeParam: by value, 
 	}
 
 	lookedup := false
-	m := make([]svipul.Node, 0, len(o.Oids))
+	m := make([]smierte.Node, 0, len(o.Oids))
 	for _, arg := range o.Oids {
 		nym, err := smierte.Lookup(arg)
 		if err != nil {
@@ -219,7 +219,7 @@ func (e *Engine) Run(o Order) error { //nolint:gocritic // hugeParam: by value, 
 	t.Metric.Data = make(map[string]any)
 	switch o.Mode {
 	case GetElements:
-		nym := make([]svipul.Node, 0, len(m)*len(o.Elements))
+		nym := make([]smierte.Node, 0, len(m)*len(o.Elements))
 		for _, oid := range m {
 			for _, e := range o.Elements {
 				for idx, einner := range t.OMap.NameToIdx {

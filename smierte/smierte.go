@@ -37,9 +37,21 @@ import (
 	"sync"
 
 	"github.com/sleepinggenius2/gosmi"
+	"github.com/sleepinggenius2/gosmi/models"
 	"github.com/sleepinggenius2/gosmi/types"
 	"github.com/telenornms/svipul"
 )
+
+// Node is a rendered SMI node, e.g.: the result of a lookup.
+type Node struct {
+	Key       string // original input key, kept for posterity
+	Name      string // sysName
+	Numeric   string // .1.3.6.1.2.1.1.1 // root
+	Qualified string // .1.3.6.1.2.1.1.1.0 // "full", with index
+	Format    string // 255a <-- possibly obsolete
+	Type      *models.Type
+	Lookedup  bool // True if key was not a pure OID
+}
 
 var lock sync.Mutex
 
@@ -76,19 +88,19 @@ func Init(inmodules, paths []string) error {
 // safe enough, but there's a good chance we'll do multiple lookups in
 // parallel here. Could probably be simplified, need to benchmark how slow
 // types.OidFromString, GetNodeByOID and GetNode is...
-func Lookup(item string) (svipul.Node, error) {
+func Lookup(item string) (Node, error) {
 	if chit, ok := cache.Load(item); ok {
-		cast, _ := chit.(*svipul.Node)
+		cast, _ := chit.(*Node)
 		return *cast, nil
 	}
 	lock.Lock()
 	defer lock.Unlock()
 	// Re-check in case other go-routine got it
 	if chit, ok := cache.Load(item); ok {
-		cast, _ := chit.(*svipul.Node)
+		cast, _ := chit.(*Node)
 		return *cast, nil
 	}
-	var ret svipul.Node
+	var ret Node
 	ret.Key = item
 	match, _ := regexp.Match("^[0-9.]+$", []byte(item))
 	var err error
