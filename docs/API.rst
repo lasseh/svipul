@@ -13,11 +13,15 @@ else that declares it has to declare it the same way, or RabbitMQ refuses
 the declaration. Only the queue is durable. Orders are not persistent: they
 are gone if the broker restarts, and they expire after their TTL.
 
+A worker that loses the broker, or cannot reach it at start, tries again
+every 5 seconds until it is back. Orders it was running when the broker
+went away are redelivered if the broker still has them.
+
 Older versions declared the queue without durable, which RabbitMQ 4.4
 refuses. A broker that still holds that queue refuses the durable one too
 (``PRECONDITION_FAILED - inequivalent arg 'durable'``), so delete it once
 before starting the new worker: ``rabbitmqctl delete_queue svipul``. Orders
-waiting in it are lost, and a worker that is still running exits.
+waiting in it are lost, and an old worker that is still running exits.
 
 
 ``svipul-api``

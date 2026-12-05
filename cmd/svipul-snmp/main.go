@@ -28,6 +28,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"math/rand/v2"
@@ -534,20 +535,38 @@ func main() {
 		svipul.Fatalf("Can't parse broker url: %s", err)
 	}
 	svipul.Debugf("Connecting to broker: %v", amURL.Redacted())
+	for {
+		err := consume(c)
+		svipul.Logf("%s. Trying the broker again in %v.", err, reconnectDelay)
+		time.Sleep(reconnectDelay)
+	}
+}
+
+// reconnectDelay is the wait before a new attempt to reach the broker.
+const reconnectDelay = 5 * time.Second
+
+// consume connects to the broker and hands orders to c until the connection
+// is lost or cannot be set up. It always returns an error.
+//
+// amqp091's own Recovery is not used: it keeps the Channel, so an ack for an
+// order taken before the loss would reach the new channel with a delivery tag
+// that channel never issued.
+func consume(c chan<- Order) error {
 	conn, err := amqp.Dial(svipul.Config.Broker)
 	if err != nil {
-		svipul.Fatalf("can't connect to broker: %s", err)
+		return fmt.Errorf("can't connect to broker: %w", err)
 	}
 	defer conn.Close()
 
 	ch, err := conn.Channel()
 	if err != nil {
-		svipul.Fatalf("can't get channel: %s", err)
+		return fmt.Errorf("can't get channel: %w", err)
 	}
 	defer ch.Close()
+	closed := ch.NotifyClose(make(chan *amqp.Error, 1))
 	err = ch.Qos(svipul.Config.Workers+1, 0, true)
 	if err != nil {
-		svipul.Fatalf("can't set qos: %s", err)
+		return fmt.Errorf("can't set qos: %w", err)
 	}
 
 	q, err := ch.QueueDeclare(
@@ -559,7 +578,7 @@ func main() {
 		nil,      // arguments
 	)
 	if err != nil {
-		svipul.Fatalf("can't declare queue: %s", err)
+		return fmt.Errorf("can't declare queue: %w", err)
 	}
 
 	msgs, err := ch.Consume(
@@ -572,7 +591,7 @@ func main() {
 		nil,    // args
 	)
 	if err != nil {
-		svipul.Fatalf("can't register consumer: %s", err)
+		return fmt.Errorf("can't register consumer: %w", err)
 	}
 	svipul.Logf("Listening for orders")
 	for d := range msgs {
@@ -588,5 +607,14 @@ func main() {
 		order.delivery = d
 		c <- order
 	}
-	svipul.Logf("Reached the end. Connection probably dead. Some day, we'll handle this, but not today.")
+	// The library reports the reason before it closes msgs. There is none
+	// when only the consumer was cancelled, as when the queue is deleted.
+	select {
+	case reason := <-closed:
+		if reason != nil {
+			return fmt.Errorf("lost the broker: %w", reason)
+		}
+	default:
+	}
+	return errors.New("lost the broker: no more orders from the queue")
 }

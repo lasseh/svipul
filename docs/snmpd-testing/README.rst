@@ -48,6 +48,10 @@ Two orders fail against this agent, after the one requeue:
 have, and ``software-installed`` looks for a package in a table that is
 empty on Alpine.
 
+After the orders it restarts RabbitMQ and posts one more order. The run
+fails unless the worker finds the broker again and runs that order
+(``broker-restart: ... OK``).
+
 To compare two builds, run ``docker/run.sh <dir with linux binaries>
 <output dir>`` once for each and diff the two output directories. Counters,
 the host name and the order of the metrics differ from run to run.

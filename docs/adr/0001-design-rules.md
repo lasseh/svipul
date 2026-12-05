@@ -220,12 +220,9 @@ replaceable. Anything that needs knowledge of the wider system stays outside it.
 
 Places where the code does not meet the rules. Fix them; do not copy them.
 Codes are not reused. G1, G9, G11 and G12 were fixed on 2026-12-04 (3215dd5,
-5b38fe2, 05751d6, 7e3caf7) and are gone from the list.
+5b38fe2, 05751d6, 7e3caf7) and are gone from the list. G2 was fixed on
+2026-12-05: the worker tries the broker again every 5 seconds (D2).
 
-- **G2.** When the broker connection drops, `main` logs and returns with exit
-  status 0 (`cmd/svipul-snmp/main.go:591`). The unit file has
-  `Restart=on-failure`, so systemd does not restart it. Decided (D2): the
-  worker reconnects on its own.
 - **G3.** The host lock is per process (`inventory/inventory.go:39`). Two
   workers can poll the same target at once (R6).
 - **G4.** Issuers get no error report. Bad JSON is rejected and a failed order

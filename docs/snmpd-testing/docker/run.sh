@@ -47,3 +47,18 @@ for order in ../../examples/orders/vm/*.json; do
 	seen_log=$(wc -l <"$out/all.log")
 	grep -E ' (OK|FAIL) ' "$out/$name.log" | sed "s/^/$name: /"
 done
+
+# The worker has to find the broker again on its own after a restart, and
+# run an order posted after it.
+docker compose restart rabbitmq
+for _ in $(seq 120); do
+	[ "$(docker logs "$worker" 2>&1 | grep -c 'Listening for orders')" -ge 2 ] && break
+	sleep 1
+done
+docker compose exec -T worker /svipul/svipul-addjob -broker "$broker" docs/examples/orders/vm/get-sysName.0.json 2>/dev/null
+settle
+docker logs "$worker" 2>&1 >/dev/null | tail -n +$((seen_log + 1)) >"$out/broker-restart.log"
+if ! grep -E ' OK ' "$out/broker-restart.log" | sed 's/^/broker-restart: /' | grep .; then
+	echo "broker-restart: the worker ran no order after the broker restart" >&2
+	exit 1
+fi
