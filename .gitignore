@@ -9,3 +9,4 @@
 *.rpm
 /x86_64/
 /build/redhat-svipul.spec
+/.scratch/
