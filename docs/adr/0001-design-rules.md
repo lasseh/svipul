@@ -267,6 +267,18 @@ It is older than that move.
   the numbers of the bits, so the names cannot be placed. Seen in a test with
   a made-up value, not against a device.
 
+G18 was found the same day, in the output of `make agenttest`.
+
+- **G18.** A result keyed on OIDs (`"result": "OID"`, or numeric OIDs and no
+  `result`) is sent once per OID when the output config has a `dictsplit`,
+  as `docs/examples/output/default.json` does. Seen against snmpd: two OIDs
+  give two copies of the metric (`simple-numeric`), 23 give 23
+  (`walk-no-mib`). `dictsplit` in Skogul 0.32.5, the newest, appends the
+  whole metric for every value that is not a dictionary
+  (`transformer/split.go:165-168`). The worker hands over one metric and
+  cannot undo this (R14). It takes a change in Skogul, or an output config
+  without `dictsplit` for such orders.
+
 ## Decisions
 
 Made by Lasse on 2026-12-04.
