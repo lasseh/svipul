@@ -144,9 +144,10 @@ replaceable. Anything that needs knowledge of the wider system stays outside it.
 ### Output
 
 - **R13. Decode, do not interpret.** The worker does the decoding that needs
-  MIBs so consumers need none: enums, bits, OIDs and DisplayHint strings are
-  rendered (`up(1)`, MAC addresses); numbers stay numbers. It computes no
-  rates, deltas, thresholds or state changes. That is downstream work.
+  MIBs so consumers need none: enums, bits and DisplayHint strings are
+  rendered (`up(1)`, MAC addresses); numbers stay numbers, and an OID value
+  stays the numeric text it came as. It computes no rates, deltas,
+  thresholds or state changes. That is downstream work.
   *Decoding is stated (85e25b6, comment on `Node.Value`). "No interpretation"
   is inferred.*
 - **R14. One order gives one metric shaped `data[element][name] = value`.**
@@ -232,6 +233,8 @@ Codes are not reused. Fixed, and gone from the list:
   microseconds, so every PDU name goes straight to gosmi. Decoding a value
   and finding the index moved into `smierte` in the same change
   (`Node.Value`, `Node.Index`), and nothing outside it imports gosmi (R16).
+  G15: a value of type OBJECT IDENTIFIER is sent on as the text gosnmp
+  gives (`.1.3.6.1.4.1.8072.3.2.10`), not as a blank string.
 
 - **G3.** The host lock is per process (`inventory/inventory.go:39`). Two
   workers can poll the same target at once (R6).
@@ -248,14 +251,9 @@ Codes are not reused. Fixed, and gone from the list:
   order type yet (R5). The transport is fixed to `udp`, so the address family
   cannot be chosen per order or per worker.
 
-G15, G16 and G17 are bugs found on 2026-12-05, while the decoding moved into
+G16 and G17 are bugs found on 2026-12-05, while the decoding moved into
 `smierte`. They are older than that move.
 
-- **G15.** A value of type OBJECT IDENTIFIER is sent on as a blank string,
-  although OIDs are to be rendered (R13). gosmi has no formatter for the
-  type. Seen against snmpd: `"ifSpecific": ""` in the output of
-  `docs/examples/orders/vm/walk.json`. `TestValue` in
-  `smierte/smierte_test.go` holds the blank until this is fixed.
 - **G16.** A BITS value whose type is a textual convention comes out blank
   too (R13): gosmi reports `LacpState`, the type of
   `dot3adAggPortActorAdminState`, as an enum. BITS defined on the object

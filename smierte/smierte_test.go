@@ -82,6 +82,7 @@ func TestIndex(t *testing.T) {
 func TestValue(t *testing.T) {
 	mac := []byte{0x36, 0xe9, 0xf1, 0x4f, 0xab, 0x45}
 	sw := "busybox-1.37"
+	agentOID := ".1.3.6.1.4.1.8072.3.2.10"
 	tests := []struct {
 		about string
 		oid   string
@@ -91,9 +92,7 @@ func TestValue(t *testing.T) {
 		{"enum", "ifOperStatus.501", 1, "up(1)"},
 		{"enum, value not in the MIB", "ifOperStatus.501", 9, "unknown(9)"},
 		{"bits", "dot3ControlFunctionsSupported.7", []byte{0x80}, "80[pause(0)]"},
-		// Wrong, and listed as G15 in ADR-0001. It is here so that
-		// whoever fixes it has to say so.
-		{"oid", "sysObjectID.0", ".1.3.6.1.4.1.8072.3.2.10", ""},
+		{"oid stays as it came", "sysObjectID.0", agentOID, agentOID},
 		{"octet string with DisplayHint 1x:", "ifPhysAddress.501", mac, "36:e9:f1:4f:ab:45"},
 		{"octet string with DisplayHint 255a", "sysName.0", []byte("sw1"), "sw1"},
 		{"octet string without DisplayHint", "hrSWInstalledName.3", []byte(sw), sw},

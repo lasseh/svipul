@@ -154,7 +154,11 @@ func (n *Node) Value(v any) any {
 	}
 	foo := n.typ.FormatValue(v)
 	switch n.typ.BaseType {
-	case types.BaseTypeUnknown, types.BaseTypeObjectIdentifier, types.BaseTypeEnum, types.BaseTypeBits, types.BaseTypePointer:
+	case types.BaseTypeObjectIdentifier:
+		// gosmi has nothing for OIDs and formats them to a blank.
+		// gosnmp already gives them as text.
+		return v
+	case types.BaseTypeUnknown, types.BaseTypeEnum, types.BaseTypeBits, types.BaseTypePointer:
 		return foo.Formatted
 	case types.BaseTypeOctetString:
 		if n.typ.Format != "" {
