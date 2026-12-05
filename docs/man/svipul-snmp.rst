@@ -16,7 +16,7 @@ SYNOPSIS
 
 ::
 
-        svipul-snmp [-broker string] [-debug] [-workers int]
+        svipul-snmp [-f string] [-debug]
 
 DESCRIPTION
 ===========

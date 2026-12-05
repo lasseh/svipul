@@ -16,7 +16,7 @@ SYNOPSIS
 
 ::
 
-        svipul-addjob [-broker string] [-debug] [-workers int]
+        svipul-addjob [-broker string] [-delay duration] [-sleep duration] [-ttl duration] order-file ...
 
 DESCRIPTION
 ===========
