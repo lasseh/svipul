@@ -1,0 +1,284 @@
+---
+status: accepted
+---
+
+# Design rules for working on Svipul
+
+Svipul was designed and written by Kristian Lyngstøl (kly). This ADR writes
+down the design thinking found in his code, docs and commit messages as rules,
+so later changes stay inside it. Each rule is tagged **stated** (kly wrote it
+down; source given) or **inferred** (read out of the code; confirm before
+leaning on it). Where the code breaks a rule, see *Known gaps*: a gap is a bug
+to fix, not a precedent to copy.
+
+This repository is a fork of `telenornms/svipul` and is maintained on its own
+(D1). Staying mergeable with upstream is not a constraint. Staying inside
+kly's design is.
+
+## What Svipul is for
+
+Svipul collects data from large numbers of network devices without hurting the
+devices. This repository holds one piece of that: `svipul-snmp`, a worker that
+takes an **order** (one JSON message naming one target) from a RabbitMQ queue,
+runs it against the device over SNMP, and hands the result to Skogul, which is
+embedded as a library. `svipul-addjob` publishes order files to the queue.
+
+The worker has no device list, no schedule and no storage. The scheduler,
+inventory, HTTP API, state database and lock service drawn in
+`docs/pollng.drawio.png` are separate components; most do not exist here.
+
+The core idea: Svipul is shaped by the systems that use it. An **issuer**
+(whatever publishes orders) sends the smallest message that says what it
+wants, gets the answer in the form it asked for, tagged with its own ID,
+delivered wherever Skogul is configured to send it. The worker stays small and
+replaceable. Anything that needs knowledge of the wider system stays outside it.
+
+## Rules
+
+### Scope of the worker
+
+- **R1. The worker executes orders. It does not decide what or when to poll.**
+  No target lists, schedules, intervals or per-device config in the worker.
+  Orders are ephemeral: polling every N minutes means posting an order every N
+  minutes. This is what keeps workers stateless and interchangeable, so
+  capacity is added by starting more of them.
+  *Stated: README "design goals"; `docs/API.rst` "Basic order".*
+- **R2. One order is one target and one message.** Batching and splitting
+  belong to the issuer (`svipul-api` splits arrays; the worker does not).
+  *Stated: `docs/API.rst` "svipul-api".*
+- **R3. Orders arrive on the queue only. Results leave through Skogul only.**
+  The worker opens no listening port and contains no storage backend, output
+  format or transport code. A new destination or format is a Skogul config
+  change on the handler named `svipul`.
+  *Stated: README ("making Svipul storage-agnostic"; "except set up other
+  receivers, because why would you?"). "No listening port" is inferred from
+  the security zones in the diagram.*
+- **R4. Every component must be useful alone.** The only contracts are the
+  order JSON on the queue and the Skogul result. A shell script plus
+  `svipul-addjob` must stay a valid scheduler; Skogul writing straight to a
+  database must stay a valid backend. The worker must run with nothing but a
+  broker and a Skogul config.
+  *Stated: README "Basic design" ("a reference design where one need not
+  implement all of it for it to be useful").*
+- **R5. One collector binary per collection protocol.** `svipul-snmp` is the
+  SNMP collector. Another collection protocol (gNMI etc.) is a new
+  `cmd/svipul-<proto>` with the same order-in, Skogul-out contract, not a
+  mode of `svipul-snmp`. Code shared between collectors lives in the root
+  package. IPv4 and IPv6 are not collection protocols: address family is
+  handled inside each collector.
+  *That other collection protocols are intended is stated: README ("the
+  architecture should support multiple protocols for collection"), `doc.go`,
+  and the diagram, which names gNMI. No other protocol has a plan or code.
+  One binary each is inferred from the diagram ("Collector A/B/X: Different
+  collector techs") and the rename `worker` → `svipul-snmp` in 68f5812, and
+  confirmed by D5.*
+
+### Protecting the device
+
+- **R6. Never more than one request in flight per target.**
+  `inventory.LockHost` is taken before anything touches the device, and an
+  order for a locked target fails instead of waiting. Every code path that
+  talks to a device goes through this lock. It is per process today; the
+  planned extension to all workers goes through the `inventory` package. The
+  lock and the OMap cache are keyed on the order's target string, so an
+  issuer uses one name per device.
+  *Stated: README design goals ("Shield network hardware from accidental or
+  intentional flooding") and feature list.*
+- **R7. Drop work rather than pile it up.** A failed order is requeued once
+  after a random 1–10 s delay, then dropped. Orders are not persistent:
+  `svipul-addjob` publishes them with a TTL (default 30 s) and without the
+  persistent flag, and a worker prefetches only `Workers+1` messages. The
+  queue itself is declared durable, only because RabbitMQ 4.4 refuses a queue
+  that is neither durable nor exclusive (D6); a broker restart keeps the queue
+  and drops the orders. Do not add unbounded retries, in-process queues,
+  persistent orders or delivery guarantees. A missed poll is repaired by the
+  next order; a backlog reaches the device all at once. The retry count and
+  delay are tuning and may change, as long as retries stay few and bounded.
+  Telling the issuer that an order failed is reporting, not a delivery
+  guarantee, and is wanted (G4).
+  *Retry-once is stated (`docs/API.rst`). Kept as a principle by D3. The
+  reasoning is inferred from the queue settings in `cmd/svipul-snmp/main.go`;
+  kly declared the queue non-durable, which D6 changed.*
+- **R8. Walk rarely, GET precisely.** Walks are slow on network hardware. The
+  normal path is `GetElements`: walk one key column once, cache the
+  name↔index map, then send exact GETs. New polling features follow that shape
+  (discover infrequently, fetch exactly). Request sizes stay bounded (50 OIDs
+  per GET, 10 max-repetitions, 1 retry, 3 s timeout); change them only after
+  testing on slow hardware.
+  *Stated: `docs/API.rst` "Walk" and "GetElements"; diagram note on the
+  inventory looper.*
+
+### Contract with issuers
+
+- **R9. A minimal order must work. Every knob is optional.** Defaults: key
+  `ifName`, community from the worker, result format matching the input, mode
+  and result names case-insensitive, maps built on demand and aged out without
+  help. `BuildMap`, `ClearMap`, `Result` and `Community` exist for issuers
+  that want control and must never become required. A new order field follows
+  the same pattern: its zero value gives sensible behaviour.
+  *Stated per feature in `docs/API.rst`; the general rule is my summary.*
+- **R10. Answer in the form the issuer asked.** Numeric OIDs in, numeric out;
+  names in, names out; `Result` overrides. Do not change a default to
+  something "better": add an override.
+  *Stated: `Order` doc comment in `cmd/svipul-snmp/main.go`.*
+- **R11. The issuer owns correlation. Svipul echoes `ID` and tracks nothing.**
+  Result metadata stays flat and small (`target`, `id`) so Skogul transformers
+  can work on it. The order is deliberately not embedded in the result
+  (0bee6c6). Working assumption from `docs/API.rst`: metadata becomes tags,
+  data becomes fields.
+  *Stated.*
+- **R12. An order may leave credentials out, and the worker fills them in.**
+  A blank `Community` means "figure it out": `inventory.LockHost` returns the
+  host with its credentials, and a community in the order overrides that.
+  Today `LockHost` gives every host the one `DefaultCommunity` from the
+  config, so a device with a different community needs it in the order.
+  Where per-device credentials should come from is left open on purpose
+  (D4): the `inventory` package doc points at the worker, the diagram puts
+  the inventory database next to the scheduler. Keep both paths working, and
+  add new credential types (SNMPv3) to `inventory.Host` with the same
+  order-level override. Credentials never appear in logs or results (the
+  order stopped being embedded in the result in 0bee6c6).
+  *Inferred: `inventory/inventory.go`; comment on `Order.Community`. Kept as
+  is by D4.*
+
+### Output
+
+- **R13. Decode, do not interpret.** The worker does the decoding that needs
+  MIBs so consumers need none: enums, bits, OIDs and DisplayHint strings are
+  rendered (`up(1)`, MAC addresses); numbers stay numbers. It computes no
+  rates, deltas, thresholds or state changes. That is downstream work.
+  *Decoding is stated (85e25b6, `bwCB` comment). "No interpretation" is
+  inferred.*
+- **R14. One order gives one metric shaped `data[element][name] = value`.**
+  Splitting into per-interface metrics, renaming and timestamping are Skogul
+  transformers (`dictsplit`, `now` in `docs/examples/output/default.json`),
+  not worker code.
+  *Stated: 0bee6c6.*
+
+### State
+
+- **R15. Worker state is a disposable cache.** Everything a worker holds
+  (OMaps, SMI lookups, host locks) is in memory and can be rebuilt from the
+  device, the MIB files or the next order. Killing a worker loses at most the
+  orders in flight. Nothing is written to disk and no worker depends on
+  another worker's memory. A cache gets an age limit and an explicit clear.
+  *Stated: README ("Stateless worker(s)"); `MaxMapAge`; `ClearMap`.*
+
+### Code
+
+- **R16. Wrap third-party libraries thinly, and only when needed.** gosmi sits
+  behind `smierte` because kly expects to replace it; `log` sits behind
+  `svipul.Log*` so call sites survive a change; `omap` takes its own `Walker`
+  interface, not a session. Add wrappers on demand. SNMP-only types live in
+  the SNMP packages (`Node` in `smierte`, `Walker` in `omap`). The root
+  package holds only what every collector shares (R5).
+  *Stated: comments in `smierte/smierte.go` and `log.go`. The placement of the
+  types is ours: kly kept both in `common.go` to avoid an import cycle and
+  noted there that `Walker` was "rather strongly connected to SNMP atm". They
+  moved in f25364e.*
+- **R17. Do not abstract against how a dependency really works.** gosmi is
+  global, so `smierte` is global (cb2bb1b). When a simpler mechanism makes a
+  workaround unnecessary, delete the workaround (f660729). Prefer the plain
+  version.
+  *Stated in those commit messages.*
+- **R18. Logging: one line per order, debug free when off, no secrets.** Keep
+  the `[worker]: target OK|FAIL duration` line as the operational log. Use
+  `svipul.Debugf` in hot paths. Redact credentials (da1ca18).
+  *Stated: `log.go`.*
+- **R19. Config is one TOML file with compiled-in defaults that run out of
+  the box. No new command-line flags.** A new setting is a field in
+  `svipul.conf` with a working default and a commented entry in
+  `docs/examples/snmp.toml`. The standard MIBs are committed for the same
+  reason.
+  *Stated: 69c9821, 87293fc.*
+
+### Project
+
+- **R20. Say what is unfinished.** README, man pages ("BUGS: Yes."), NEWS and
+  comments say plainly what is missing, uncertain or likely to change. Keep
+  doing that: note shortcuts and doubts in a comment where they are, and do
+  not present experimental behaviour as stable. 0.1.x promises no stability.
+  *Stated throughout.*
+- **R21. The API is `docs/API.rst` plus the example orders.** A change to
+  order fields, modes or result shape updates `docs/API.rst` and adds or
+  updates an order under `docs/examples/orders/` in the same change. A release
+  gets a `docs/NEWS` entry in the existing heading format
+  (`build/release-notes.sh` parses it). Project docs are reStructuredText.
+  *Inferred from practice.*
+- **R22. Verify against a real agent, including a slow one.** Unit tests cover
+  pure logic. Behaviour is checked by running example orders against snmpd
+  (`docs/snmpd-testing/`; `make agenttest` does it in docker) and, where
+  possible, real switch hardware. Host aliases fake many devices for lock
+  testing. The gate is `make check` (tests under the race detector, gofmt,
+  vet, golangci-lint).
+  *Stated: `docs/examples/orders/README.rst`, `docs/snmpd-testing/README.rst`.*
+- **R23. Licence and headers stay.** LGPL-2.1, also for the fork. Every Go
+  file carries the licence header with copyright and author; new files get
+  one. Existing copyright and author lines are never removed.
+
+## Known gaps
+
+Places where the code does not meet the rules. Fix them; do not copy them.
+Codes are not reused. G1, G9, G11 and G12 were fixed on 2026-12-04 (3215dd5,
+5b38fe2, 05751d6, 7e3caf7) and are gone from the list.
+
+- **G2.** When the broker connection drops, `main` logs and returns with exit
+  status 0 (`cmd/svipul-snmp/main.go:591`). The unit file has
+  `Restart=on-failure`, so systemd does not restart it. Decided (D2): the
+  worker reconnects on its own.
+- **G3.** The host lock is per process (`inventory/inventory.go:39`). Two
+  workers can poll the same target at once (R6).
+- **G4.** Issuers get no error report. Bad JSON is rejected and a failed order
+  is dropped after one retry; both are only logged. kly lists better error
+  reporting as future work (`docs/API.rst`). By R3 a failure report leaves
+  through Skogul like any other result.
+- **G5.** `GetElements` ignores regex compile errors and recompiles the regex
+  for every map entry (`cmd/svipul-snmp/main.go:226`). Elements that match
+  nothing fail as "GET for 0 nodes" and are retried.
+- **G6.** An order without `mode` runs as `Walk`, the slowest mode, because it
+  is the zero value of `Mode` (`cmd/svipul-snmp/main.go:431`) (R8).
+- **G7.** `Order` is defined in `cmd/svipul-snmp`, and SNMP v2c on UDP/161 is
+  hard-coded (`session/session.go:47-50`). A second collector cannot share the
+  order type yet (R5). The transport is fixed to `udp`, so the address family
+  cannot be chosen per order or per worker.
+- **G8.** Docs drift: both man pages list flags removed in 69c9821, and
+  `docs/API.rst` calls GetElements "BULK GET" while the code sends plain GETs
+  in chunks of 50 (R21).
+- **G10.** The module path is still `github.com/telenornms/svipul`, and the
+  man pages, unit file and RPM spec link to the telenornms repository (D1).
+
+G13 and G14 are bugs found in the architecture review of 2026-12-04.
+
+- **G13.** The `smierte` cache is keyed on the raw input and every PDU name is
+  looked up (`cmd/svipul-snmp/main.go:267`, `:304`), so it holds one entry
+  per instance OID ever seen, with no age limit and no clear (R15). This is
+  the cost of dropping `mapback` in f660729. The fix belongs inside
+  `smierte`, not back in the callers (R17). Read, not run.
+- **G14.** `Session.BulkWalk` fails the whole walk on any `EndOfMibView`
+  varbind (`session/session.go:166-168`), so a column near the end of an
+  agent's view cannot be walked. Read, not run.
+
+## Decisions
+
+Made by Lasse on 2026-12-04.
+
+- **D1 (answers Q1).** This is a hard fork. There is no write access to the
+  telenornms organisation any longer, so this repository is the maintained
+  version. The module path gets renamed to the repository's home (G10).
+- **D2 (answers Q3).** Broker loss is handled inside the worker by
+  reconnecting, which is what kly's comment at that spot intended ("Some day,
+  we'll handle this"). Exiting and relying on systemd is not the mechanism.
+- **D3 (answers Q4, delegated to Claude).** R7 is a principle, not a
+  placeholder. Polls are periodic, so a late result is worth little and a
+  retry lands on a device that is already struggling. Error reporting (G4) is
+  added on top of R7, not instead of it.
+- **D4 (answers the R12 half of Q2).** Credentials stay as they are: one
+  worker default plus an order-level override. No per-device credential
+  source is built until a real inventory exists.
+- **D5 (answers the R5 half of Q2).** R5 stands: one collector binary per
+  collection protocol.
+- **D6.** The `svipul` queue is declared durable (0e4662a), because RabbitMQ
+  4.4 refuses a queue that is neither durable nor exclusive. Orders stay
+  transient, so R7 holds. A broker that still holds the old queue needs
+  `rabbitmqctl delete_queue svipul` once, and an issuer that declares the
+  queue itself must declare it durable.
