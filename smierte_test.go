@@ -44,9 +44,6 @@ func TestLoading(t *testing.T) {
 	if err != nil {
 		t.Errorf("failed to lookup sysName: %v", err)
 	}
-	if node.Type == nil {
-		t.Errorf("sysName types is nil")
-	}
 	if node.Numeric != "1.3.6.1.2.1.1.5" {
 		t.Errorf("expected node numeric to be `1.3.6.1.2.1.1.5', got: %s", node.Numeric)
 	}
@@ -54,9 +51,6 @@ func TestLoading(t *testing.T) {
 	node, err = smierte.Lookup("sysName.123")
 	if err != nil {
 		t.Errorf("failed to lookup sysName.123: %v", err)
-	}
-	if node.Type == nil {
-		t.Errorf("sysName.123 types is nil")
 	}
 	if node.Numeric != sysName {
 		t.Errorf("expected node numeric to be `%s', got: %s", sysName, node.Numeric)
@@ -69,9 +63,6 @@ func TestLoading(t *testing.T) {
 	if err != nil {
 		t.Errorf("failed to lookup %s: %v", sysName543, err)
 	}
-	if node.Type == nil {
-		t.Errorf("%s types is nil", sysName543)
-	}
 	if node.Numeric != sysName {
 		t.Errorf("expected node numeric to be `%s', got: %s", sysName, node.Numeric)
 	}
@@ -79,13 +70,10 @@ func TestLoading(t *testing.T) {
 		t.Errorf("expected node qualified to be `%s', got: %s", sysName543, node.Qualified)
 	}
 
-	// redo with cache
+	// redo: a second lookup gives the same
 	node, err = smierte.Lookup(sysName543)
 	if err != nil {
 		t.Errorf("failed to lookup %s: %v", sysName543, err)
-	}
-	if node.Type == nil {
-		t.Errorf("%s types is nil", sysName543)
 	}
 	if node.Numeric != sysName {
 		t.Errorf("expected node numeric to be `%s', got: %s", sysName, node.Numeric)
@@ -114,7 +102,7 @@ func TestLoading(t *testing.T) {
 		t.Errorf("expected an error looking up bogus OID, but it worked? Node returned: %v", node)
 	}
 
-	// a failed lookup must not be cached as a success
+	// and the second time too
 	node, err = smierte.Lookup("blatsysName543")
 	if err == nil {
 		t.Errorf("expected an error on the second lookup of a bogus OID, but it worked? Node returned: %v", node)

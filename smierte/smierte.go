@@ -46,19 +46,17 @@ import (
 type Node struct {
 	Key       string // original input key, kept for posterity
 	Name      string // sysName
-	Numeric   string // .1.3.6.1.2.1.1.1 // root
-	Qualified string // .1.3.6.1.2.1.1.1.0 // "full", with index
-	Format    string // 255a <-- possibly obsolete
-	Type      *models.Type
-	Lookedup  bool // True if key was not a pure OID
+	Numeric   string // 1.3.6.1.2.1.1.5 // root, no leading dot
+	Qualified string // 1.3.6.1.2.1.1.5.0 // "full", with index, no leading dot
+	Lookedup  bool   // True if key was not a pure OID
+	typ       *models.Type
 }
 
+// lock is held around gosmi: it fills in parts of its tree the first time
+// a node is looked up, so it is not safe from several workers at once.
 var lock sync.Mutex
 
-// cache is an internal OID-cache for Nodes, to avoid expensive SMI-lookups
-// for what is most likely very repetitive lookups. So far, extremely
-// simple with no LRU or anything.
-var cache sync.Map
+var numericOID = regexp.MustCompile("^[0-9.]+$")
 
 // Init loads MIB files from disk and a hard-coded list of modules.
 func Init(inmodules, paths []string) error {
@@ -83,26 +81,20 @@ func Init(inmodules, paths []string) error {
 	return nil
 }
 
-// Lookup looks up an oid, first in cache, then regularly. It needs to do a
-// bit of lock-juggling, despite cache being sync.Map: the sync.Map bit is
-// safe enough, but there's a good chance we'll do multiple lookups in
-// parallel here. Could probably be simplified, need to benchmark how slow
-// types.OidFromString, GetNodeByOID and GetNode is...
+// Lookup looks up an oid, either a name (sysName, sysName.0) or numbers,
+// with or without a leading dot. Numbers that are not in the loaded MIBs
+// give the nearest parent that is.
+//
+// There is no cache in front of gosmi. A lookup is well under a
+// microsecond (BenchmarkLookup), nothing next to an SNMP round trip, and
+// every PDU name is looked up, so a cache grows by one entry per instance
+// the devices have.
 func Lookup(item string) (Node, error) {
-	if chit, ok := cache.Load(item); ok {
-		cast, _ := chit.(*Node)
-		return *cast, nil
-	}
-	lock.Lock()
-	defer lock.Unlock()
-	// Re-check in case other go-routine got it
-	if chit, ok := cache.Load(item); ok {
-		cast, _ := chit.(*Node)
-		return *cast, nil
-	}
 	var ret Node
 	ret.Key = item
-	match, _ := regexp.Match("^[0-9.]+$", []byte(item))
+	match := numericOID.MatchString(item)
+	lock.Lock()
+	defer lock.Unlock()
 	var err error
 	var n gosmi.SmiNode
 	endy := ""
@@ -130,10 +122,7 @@ func Lookup(item string) (Node, error) {
 	ret.Numeric = n.RenderNumeric()
 	ret.Qualified = ret.Numeric + endy
 	ret.Name = n.Render(types.RenderName)
-	if n.Type != nil {
-		ret.Format = n.Type.Format
-	}
-	ret.Type = n.Type
+	ret.typ = n.Type
 	if match {
 		index := 0
 		if item[0] == '.' {
@@ -141,7 +130,51 @@ func Lookup(item string) (Node, error) {
 		}
 		ret.Qualified = item[index:]
 	}
-	// Only successes: a cached failure would come back as a hit with no error.
-	cache.Store(item, &ret)
 	return ret, nil
+}
+
+// Index is what follows the node's own OID in what was looked up: "0" for
+// sysName.0, "501" for ifName.501, and blank when nothing follows. For an
+// OID outside the loaded MIBs it is everything below the parent that was
+// found.
+func (n *Node) Index() string {
+	return strings.TrimPrefix(strings.TrimPrefix(n.Qualified, n.Numeric), ".")
+}
+
+// Value decodes v, a value as gosnmp hands it over for this node.
+//
+// The decoding is a bit finnicky. We only want to use the "formatted"
+// stuff for types that require rendering, while numbers should be left
+// intact. And then there's OctetString where we DO want to use DisplayHint
+// if present, but NOT if it isn't present, because the default is
+// atrocious.
+func (n *Node) Value(v any) any {
+	if n.typ == nil {
+		return v
+	}
+	foo := n.typ.FormatValue(v)
+	switch n.typ.BaseType {
+	case types.BaseTypeUnknown, types.BaseTypeObjectIdentifier, types.BaseTypeEnum, types.BaseTypeBits, types.BaseTypePointer:
+		return foo.Formatted
+	case types.BaseTypeOctetString:
+		if n.typ.Format != "" {
+			return foo.Formatted
+		}
+		switch raw := foo.Raw.(type) {
+		case string:
+			return raw
+		case []uint8:
+			// This one is a bit iffy, since I
+			// don't know if there are
+			// problematic octet strings out
+			// there, but I _do_ know
+			// hrSWInstalledName will fail to
+			// render sensibly without it.
+			return string(raw)
+		default:
+			return foo.Formatted
+		}
+	default:
+		return v
+	}
 }

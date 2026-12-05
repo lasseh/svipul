@@ -168,7 +168,11 @@ func BuildOMap(w Walker, oid string) (*OMap, error) {
 }
 
 func (m *OMap) walkCB(pdu gosnmp.SnmpPDU) error {
-	idx := pdu.Name[len(m.Oid.Numeric)+2:]
+	n, err := smierte.Lookup(pdu.Name)
+	if err != nil {
+		return fmt.Errorf("lookup of %s failed: %w", pdu.Name, err)
+	}
+	idx := n.Index()
 	var ifN string
 	switch v := pdu.Value.(type) {
 	case string:

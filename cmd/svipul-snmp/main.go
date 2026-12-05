@@ -42,12 +42,10 @@ import (
 	"github.com/telenornms/skogul"
 	sconfig "github.com/telenornms/skogul/config"
 
-	//	"github.com/sleepinggenius2/gosmi/models"
 	"github.com/lasseh/svipul/inventory"
 	"github.com/lasseh/svipul/omap"
 	"github.com/lasseh/svipul/session"
 	"github.com/lasseh/svipul/smierte"
-	"github.com/sleepinggenius2/gosmi/types"
 )
 
 // Task is tied to a single SNMP run/walk and a single host.
@@ -197,8 +195,15 @@ func (e *Engine) Run(o Order) error { //nolint:gocritic // hugeParam: by value, 
 	return nil
 }
 
-// saveNode stores a result.
-func (t *Task) saveNode(pdu gosnmp.SnmpPDU, v any) error {
+// bwCB is the callback used for each PDU received during an SNMP GET of
+// some sort. It looks the PDU up once, and stores the decoded value under
+// the name and element that gave.
+func (t *Task) bwCB(pdu gosnmp.SnmpPDU) error {
+	n, err := smierte.Lookup(pdu.Name)
+	if err != nil {
+		svipul.Logf("PDU/Node lookup failed during callback: %v", err)
+	}
+	v := n.Value(pdu.Value)
 	if t.Result == OID {
 		t.Metric.Data[pdu.Name] = v
 		return nil
@@ -206,24 +211,17 @@ func (t *Task) saveNode(pdu gosnmp.SnmpPDU, v any) error {
 	var name = pdu.Name
 	var element = ""
 
-	n, err := smierte.Lookup(pdu.Name)
-	if err != nil {
-		svipul.Logf("lookup failed: %s", err)
-	} else {
-		var trailer string
-		if len(n.Numeric) >= len(pdu.Name)-1 || (n.Qualified != "" && pdu.Name == n.Qualified[1:]) {
+	if err == nil {
+		name = n.Name
+		element = n.Index()
+		if element == "" {
 			svipul.Logf("trailer-issues: %s vs %v", n.Numeric, pdu)
-			trailer = "0"
-		} else {
-			trailer = pdu.Name[len(n.Numeric)+1:][1:]
-			if trailer != "" && t.OMap != nil {
-				if name := t.OMap.Name(trailer); name != "" {
-					trailer = name
-				}
+			element = "0"
+		} else if t.OMap != nil {
+			if en := t.OMap.Name(element); en != "" {
+				element = en
 			}
 		}
-		name = n.Name
-		element = trailer
 	}
 
 	if t.Metric.Data[element] == nil {
@@ -231,53 +229,6 @@ func (t *Task) saveNode(pdu gosnmp.SnmpPDU, v any) error {
 	}
 	(t.Metric.Data[element].(map[string]any))[name] = v
 	return nil
-}
-
-// bwCB is the callback used for each PDU received during an SNMP GET of
-// some sort. It just "decodes" the value and triggers storage.
-//
-// The decoding is a bit finnicky. We only want to use the "formatted"
-// stuff for types that require rendering, while numbers should be left
-// intact. And then there's OctetString where we DO want to use DisplayHint
-// if present, but NOT if it isn't present, because the default is
-// atrocious.
-func (t *Task) bwCB(pdu gosnmp.SnmpPDU) error {
-	var v any
-	node, err := smierte.Lookup(pdu.Name)
-	if err != nil {
-		svipul.Logf("PDU/Node lookup failed during callback: %v", err)
-	}
-	if node.Type == nil {
-		return t.saveNode(pdu, pdu.Value)
-	}
-	foo := node.Type.FormatValue(pdu.Value)
-	switch node.Type.BaseType {
-	case types.BaseTypeUnknown, types.BaseTypeObjectIdentifier, types.BaseTypeEnum, types.BaseTypeBits, types.BaseTypePointer:
-		v = foo.Formatted
-	case types.BaseTypeOctetString:
-		if node.Type.Format == "" {
-			switch raw := foo.Raw.(type) {
-			case string:
-				v = raw
-			case []uint8:
-				// This one is a bit iffy, since I
-				// don't know if there are
-				// problematic octet strings out
-				// there, but I _do_ know
-				// hrSWInstalledName will fail to
-				// render sensibly without it.
-				v = string(raw)
-			default:
-				v = foo.Formatted
-			}
-		} else {
-			v = foo.Formatted
-		}
-	default:
-		v = pdu.Value
-	}
-
-	return t.saveNode(pdu, v)
 }
 
 // Order is the central object for kicking Svipul into action. An order

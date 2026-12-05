@@ -1,0 +1,160 @@
+/*
+ * svipul smierte tests
+ *
+ * Copyright (c) 2026 Lasse
+ * Author(s):
+ *  - Lasse
+ *
+ * This library is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public
+ * License as published by the Free Software Foundation; either
+ * version 2.1 of the License, or (at your option) any later version.
+ *
+ * This library is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public
+ * License along with this library; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA
+ * 02110-1301  USA
+ */
+
+package smierte_test
+
+import (
+	"fmt"
+	"os"
+	"reflect"
+	"sync"
+	"testing"
+
+	"github.com/lasseh/svipul/smierte"
+)
+
+func TestMain(m *testing.M) {
+	mods := []string{"IF-MIB", "SNMPv2-MIB", "HOST-RESOURCES-MIB", "EtherLike-MIB", "IP-MIB"}
+	if err := smierte.Init(mods, []string{"../mibs/modules"}); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	os.Exit(m.Run())
+}
+
+// What an agent sends is the form with a leading dot.
+func TestIndex(t *testing.T) {
+	tests := []struct {
+		about string
+		in    string
+		name  string
+		index string
+	}{
+		{"scalar from an agent", ".1.3.6.1.2.1.1.5.0", "sysName", "0"},
+		{"scalar by name", "sysName.0", "sysName", "0"},
+		{"single index", ".1.3.6.1.2.1.31.1.1.1.6.501", "ifHCInOctets", "501"},
+		{"single index by name", "ifHCInOctets.501", "ifHCInOctets", "501"},
+		{"no leading dot", "1.3.6.1.2.1.2.2.1.10.501", "ifInOctets", "501"},
+		{"multi-part index", ".1.3.6.1.2.1.4.20.1.1.10.0.0.1", "ipAdEntAddr", "10.0.0.1"},
+		{"oid outside the loaded MIBs", ".1.3.6.1.4.1.2636.3.1.13.1.5.9.1.0.0", "enterprises", "2636.3.1.13.1.5.9.1.0.0"},
+		{"column, nothing after it", ".1.3.6.1.2.1.31.1.1.1.18", "ifAlias", ""},
+		{"column by name", "ifName", "ifName", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.about, func(t *testing.T) {
+			n, err := smierte.Lookup(tt.in)
+			if err != nil {
+				t.Fatalf("Lookup(%q): %v", tt.in, err)
+			}
+			if n.Name != tt.name {
+				t.Errorf("Lookup(%q).Name = %q, want %q", tt.in, n.Name, tt.name)
+			}
+			if got := n.Index(); got != tt.index {
+				t.Errorf("Lookup(%q).Index() = %q, want %q", tt.in, got, tt.index)
+			}
+		})
+	}
+}
+
+// The values are of the Go types gosnmp gives: int for Integer, uint for
+// Counter32 and Gauge32, uint32 for TimeTicks, uint64 for Counter64,
+// []byte for OctetString and string for IpAddress and OIDs.
+func TestValue(t *testing.T) {
+	mac := []byte{0x36, 0xe9, 0xf1, 0x4f, 0xab, 0x45}
+	sw := "busybox-1.37"
+	tests := []struct {
+		about string
+		oid   string
+		in    any
+		want  any
+	}{
+		{"enum", "ifOperStatus.501", 1, "up(1)"},
+		{"enum, value not in the MIB", "ifOperStatus.501", 9, "unknown(9)"},
+		{"bits", "dot3ControlFunctionsSupported.7", []byte{0x80}, "80[pause(0)]"},
+		// Wrong, and listed as G15 in ADR-0001. It is here so that
+		// whoever fixes it has to say so.
+		{"oid", "sysObjectID.0", ".1.3.6.1.4.1.8072.3.2.10", ""},
+		{"octet string with DisplayHint 1x:", "ifPhysAddress.501", mac, "36:e9:f1:4f:ab:45"},
+		{"octet string with DisplayHint 255a", "sysName.0", []byte("sw1"), "sw1"},
+		{"octet string without DisplayHint", "hrSWInstalledName.3", []byte(sw), sw},
+		{"octet string without DisplayHint, as string", "hrSWInstalledName.3", sw, sw},
+		{"IpAddress", "ipAdEntAddr.192.0.2.1", "192.0.2.1", "192.0.2.1"},
+		{"Counter32 stays a number", "ifInOctets.501", uint(42), uint(42)},
+		{"Counter64 stays a number", "ifHCInOctets.501", uint64(1 << 40), uint64(1 << 40)},
+		{"Integer with DisplayHint d stays a number", "ifIndex.501", 501, 501},
+		{"TimeTicks stay a number", "sysUpTime.0", uint32(12345), uint32(12345)},
+		{"node without a type", "ifTable", 5, 5},
+		{"oid outside the loaded MIBs", ".1.3.6.1.4.1.2636.3.1.13.1.5.9.1.0.0", []byte("x"), []byte("x")},
+	}
+	for _, tt := range tests {
+		t.Run(tt.about, func(t *testing.T) {
+			n, err := smierte.Lookup(tt.oid)
+			if err != nil {
+				t.Fatalf("Lookup(%q): %v", tt.oid, err)
+			}
+			if got := n.Value(tt.in); !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("Lookup(%q).Value(%#v) = %#v, want %#v", tt.oid, tt.in, got, tt.want)
+			}
+		})
+	}
+
+	// A failed lookup gives a Node that leaves values alone.
+	n, err := smierte.Lookup("noSuchThing")
+	if err == nil {
+		t.Fatalf("Lookup(noSuchThing) worked: %v", n)
+	}
+	if got := n.Value(7); got != 7 {
+		t.Errorf("Value(7) on a failed lookup = %#v, want 7", got)
+	}
+}
+
+// Every worker looks up at once. Run with -race, this fails if Lookup
+// lets two of them into gosmi together.
+func TestLookupConcurrent(t *testing.T) {
+	names := []string{"ifInDiscards", "ifInErrors", "ifOutDiscards", "ifOutErrors", "ifHCOutOctets", "ifAlias", "ifDescr", "ifType", "ifMtu", "ifSpeed", "ifAdminStatus", "ifLastChange"}
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() {
+			for _, name := range names {
+				n, err := smierte.Lookup(name)
+				if err != nil {
+					t.Errorf("Lookup(%q): %v", name, err)
+					return
+				}
+				if _, err := smierte.Lookup("." + n.Numeric + ".501"); err != nil {
+					t.Errorf("Lookup(%q) by number: %v", name, err)
+				}
+			}
+		})
+	}
+	wg.Wait()
+}
+
+// What one PDU costs. This is why Lookup has no cache.
+func BenchmarkLookup(b *testing.B) {
+	for b.Loop() {
+		if _, err := smierte.Lookup(".1.3.6.1.2.1.31.1.1.1.6.501"); err != nil {
+			b.Fatal(err)
+		}
+	}
+}

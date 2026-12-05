@@ -147,8 +147,8 @@ replaceable. Anything that needs knowledge of the wider system stays outside it.
   MIBs so consumers need none: enums, bits, OIDs and DisplayHint strings are
   rendered (`up(1)`, MAC addresses); numbers stay numbers. It computes no
   rates, deltas, thresholds or state changes. That is downstream work.
-  *Decoding is stated (85e25b6, `bwCB` comment). "No interpretation" is
-  inferred.*
+  *Decoding is stated (85e25b6, comment on `Node.Value`). "No interpretation"
+  is inferred.*
 - **R14. One order gives one metric shaped `data[element][name] = value`.**
   Splitting into per-interface metrics, renaming and timestamping are Skogul
   transformers (`dictsplit`, `now` in `docs/examples/output/default.json`),
@@ -158,7 +158,7 @@ replaceable. Anything that needs knowledge of the wider system stays outside it.
 ### State
 
 - **R15. Worker state is a disposable cache.** Everything a worker holds
-  (OMaps, SMI lookups, host locks) is in memory and can be rebuilt from the
+  (OMaps, loaded MIBs, host locks) is in memory and can be rebuilt from the
   device, the MIB files or the next order. Killing a worker loses at most the
   orders in flight. Nothing is written to disk and no worker depends on
   another worker's memory. A cache gets an age limit and an explicit clear.
@@ -228,6 +228,10 @@ Codes are not reused. Fixed, and gone from the list:
   `EndOfMibView` instead of failing). Half of G5: an invalid element pattern
   fails the order and each pattern is compiled once. The map cache moved
   from `cmd/svipul-snmp` into `omap` in the same change (upstream issue 4).
+  G13: the lookup cache in `smierte` is gone. A lookup takes about 0.6
+  microseconds, so every PDU name goes straight to gosmi. Decoding a value
+  and finding the index moved into `smierte` in the same change
+  (`Node.Value`, `Node.Index`), and nothing outside it imports gosmi (R16).
 
 - **G3.** The host lock is per process (`inventory/inventory.go:39`). Two
   workers can poll the same target at once (R6).
@@ -238,19 +242,31 @@ Codes are not reused. Fixed, and gone from the list:
 - **G5.** A `GetElements` order whose elements match nothing fails as "GET for
   0 nodes" and is retried, although nothing is wrong with the device.
 - **G6.** An order without `mode` runs as `Walk`, the slowest mode, because it
-  is the zero value of `Mode` (`cmd/svipul-snmp/main.go:373`) (R8).
+  is the zero value of `Mode` (`cmd/svipul-snmp/main.go:324`) (R8).
 - **G7.** `Order` is defined in `cmd/svipul-snmp`, and SNMP v2c on UDP/161 is
   hard-coded (`session/session.go:47-50`). A second collector cannot share the
   order type yet (R5). The transport is fixed to `udp`, so the address family
   cannot be chosen per order or per worker.
 
-G13 is a bug found in the architecture review of 2026-12-04.
+G15, G16 and G17 are bugs found on 2026-12-05, while the decoding moved into
+`smierte`. They are older than that move.
 
-- **G13.** The `smierte` cache is keyed on the raw input and every PDU name is
-  looked up (`cmd/svipul-snmp/main.go:209`, `:246`), so it holds one entry
-  per instance OID ever seen, with no age limit and no clear (R15). This is
-  the cost of dropping `mapback` in f660729. The fix belongs inside
-  `smierte`, not back in the callers (R17). Read, not run.
+- **G15.** A value of type OBJECT IDENTIFIER is sent on as a blank string,
+  although OIDs are to be rendered (R13). gosmi has no formatter for the
+  type. Seen against snmpd: `"ifSpecific": ""` in the output of
+  `docs/examples/orders/vm/walk.json`. `TestValue` in
+  `smierte/smierte_test.go` holds the blank until this is fixed.
+- **G16.** A BITS value whose type is a textual convention comes out blank
+  too (R13): gosmi reports `LacpState`, the type of
+  `dot3adAggPortActorAdminState`, as an enum. BITS defined on the object
+  itself render (`80[pause(0)]`). Seen in a test with a made-up value, not
+  against a device.
+- **G17.** A `Walk` of a numeric OID that is not in the loaded MIBs walks the
+  nearest parent that is. `BulkWalk` starts from `Node.Numeric`, the node
+  that was found, and not from the OID that was ordered
+  (`session/session.go:145`). Seen against snmpd: an order for
+  `.1.3.6.1.4.1.2021.4`, which holds 23 OIDs there, walked `.1.3.6.1.4.1`
+  and returned 1269. That is a larger walk than the issuer ordered (R8).
 
 ## Decisions
 
