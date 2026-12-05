@@ -406,6 +406,11 @@ to ``ifName``. This is cached. Then, a regular expression match for ``e.*``
 is executed to build precise requests for each OID requested. In this
 example, only a single device matched.
 
+Each element is a regular expression and is not anchored: ``e`` matches
+every name with an e in it, ``^e`` only those that start with one. An
+order with an element that is not a valid regular expression fails, and
+so does a GetElements order with no elements at all.
+
 An other example, using ``hrSWInstalledTable``::
 
         {
@@ -495,7 +500,7 @@ ClearMap
 Parameters used: `Target`, `Community`, `Key`
 
 Explicitly clears the map cache for a target/key combination. The opposite
-of what BuildMap does.
+of what BuildMap does. Without a key, every map of the target is cleared.
 
 Example::
 

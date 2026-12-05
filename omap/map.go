@@ -27,6 +27,8 @@ package omap
 
 import (
 	"fmt"
+	"regexp"
+	"sync"
 	"time"
 
 	"github.com/gosnmp/gosnmp"
@@ -34,13 +36,103 @@ import (
 	"github.com/lasseh/svipul/smierte"
 )
 
+// DefaultKey is the column a map is built from when an order names none.
+const DefaultKey = "ifName"
+
 // OMap is a two-way map of index to name, the typical case is ifIndex to
 // ifName, but can be anything.
 type OMap struct {
-	IdxToName map[string]string
-	NameToIdx map[string]string
+	idxToName map[string]string
+	nameToIdx map[string]string
 	Oid       smierte.Node // OID used to build the map, e.g.: ifName
 	Timestamp time.Time    // When was the map created?
+}
+
+// Name returns the name of the element with index idx, or "" if the map
+// has no such element.
+func (m *OMap) Name(idx string) string {
+	return m.idxToName[idx]
+}
+
+// Indexes returns the index of every element whose name matches at least
+// one of patterns. The patterns are regular expressions and are not
+// anchored. The order of the result is not defined.
+func (m *OMap) Indexes(patterns []string) ([]string, error) {
+	res := make([]*regexp.Regexp, 0, len(patterns))
+	for _, p := range patterns {
+		re, err := regexp.Compile(p)
+		if err != nil {
+			return nil, fmt.Errorf("invalid element pattern %q: %w", p, err)
+		}
+		res = append(res, re)
+	}
+	var idxs []string
+	for name, idx := range m.nameToIdx {
+		for _, re := range res {
+			if re.MatchString(name) {
+				idxs = append(idxs, idx)
+				break
+			}
+		}
+	}
+	return idxs, nil
+}
+
+// Cache holds the maps built so far, per target and key column. Every
+// worker shares one. Its zero value is ready for use.
+type Cache struct {
+	mu   sync.Mutex
+	maps map[string]map[string]*OMap
+}
+
+// Get returns the map for target and key. It builds the map through w if
+// there is none, or if the one it has is older than MaxMapAge.
+func (c *Cache) Get(target, key string, w Walker) (*OMap, error) {
+	c.mu.Lock()
+	m := c.maps[target][key]
+	if m != nil && time.Since(m.Timestamp) > svipul.Config.MaxMapAge {
+		svipul.Logf("Deleting aged out omap for %s", target)
+		delete(c.maps[target], key)
+		m = nil
+	}
+	c.mu.Unlock()
+	if m != nil {
+		return m, nil
+	}
+	// Not under c.mu: the walk is slow, and the host lock already keeps
+	// other workers off this target.
+	m, err := BuildOMap(w, key)
+	if err != nil {
+		return nil, fmt.Errorf("failed to build map on %s: %w", key, err)
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.maps == nil {
+		c.maps = make(map[string]map[string]*OMap)
+	}
+	if c.maps[target] == nil {
+		c.maps[target] = make(map[string]*OMap)
+	}
+	c.maps[target][key] = m
+	return m, nil
+}
+
+// Clear drops the map for a target/key combo. If the key is blank, ALL
+// maps for that target are dropped.
+func (c *Cache) Clear(target, key string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if key == "" {
+		svipul.Logf("Deleting all maps for %s on request", target)
+		delete(c.maps, target)
+		return
+	}
+	if c.maps[target] != nil {
+		svipul.Logf("Deleting `%s'-map for %s on request", key, target)
+		delete(c.maps[target], key)
+		return
+	}
+	svipul.Logf("Map `%s' for %s not found while trying to clear chache. Nothing to do. Wohoo!", key, target)
 }
 
 // Walker is an interface for performing a BulkWalk, without having to
@@ -57,8 +149,8 @@ type Walker interface {
 func BuildOMap(w Walker, oid string) (*OMap, error) {
 	m := &OMap{}
 	var err error
-	m.IdxToName = make(map[string]string)
-	m.NameToIdx = make(map[string]string)
+	m.idxToName = make(map[string]string)
+	m.nameToIdx = make(map[string]string)
 	m.Timestamp = time.Now()
 	m.Oid, err = smierte.Lookup(oid)
 	if err != nil {
@@ -70,7 +162,7 @@ func BuildOMap(w Walker, oid string) (*OMap, error) {
 	err = w.BulkWalk([]smierte.Node{m.Oid}, m.walkCB)
 	since := time.Since(m.Timestamp).Round(time.Millisecond * 100)
 	if err == nil {
-		svipul.Debugf("omap built with %d elements in %s", len(m.IdxToName), since.String())
+		svipul.Debugf("omap built with %d elements in %s", len(m.idxToName), since.String())
 	}
 	return m, err
 }
@@ -86,7 +178,7 @@ func (m *OMap) walkCB(pdu gosnmp.SnmpPDU) error {
 	default:
 		return fmt.Errorf("key column %s has a non-string value at %s: %T", m.Oid.Key, pdu.Name, pdu.Value)
 	}
-	m.IdxToName[idx] = ifN
-	m.NameToIdx[ifN] = idx
+	m.idxToName[idx] = ifN
+	m.nameToIdx[ifN] = idx
 	return nil
 }

@@ -225,7 +225,9 @@ Codes are not reused. Fixed, and gone from the list:
 - 2026-12-05: G2 (the worker tries the broker again every 5 seconds, D2),
   G8 (the man pages and `docs/API.rst` say what the code does), G10 (the
   module path is `github.com/lasseh/svipul`) and G14 (a walk ends at
-  `EndOfMibView` instead of failing).
+  `EndOfMibView` instead of failing). Half of G5: an invalid element pattern
+  fails the order and each pattern is compiled once. The map cache moved
+  from `cmd/svipul-snmp` into `omap` in the same change (upstream issue 4).
 
 - **G3.** The host lock is per process (`inventory/inventory.go:39`). Two
   workers can poll the same target at once (R6).
@@ -233,11 +235,10 @@ Codes are not reused. Fixed, and gone from the list:
   is dropped after one retry; both are only logged. kly lists better error
   reporting as future work (`docs/API.rst`). By R3 a failure report leaves
   through Skogul like any other result.
-- **G5.** `GetElements` ignores regex compile errors and recompiles the regex
-  for every map entry (`cmd/svipul-snmp/main.go:227`). Elements that match
-  nothing fail as "GET for 0 nodes" and are retried.
+- **G5.** A `GetElements` order whose elements match nothing fails as "GET for
+  0 nodes" and is retried, although nothing is wrong with the device.
 - **G6.** An order without `mode` runs as `Walk`, the slowest mode, because it
-  is the zero value of `Mode` (`cmd/svipul-snmp/main.go:432`) (R8).
+  is the zero value of `Mode` (`cmd/svipul-snmp/main.go:373`) (R8).
 - **G7.** `Order` is defined in `cmd/svipul-snmp`, and SNMP v2c on UDP/161 is
   hard-coded (`session/session.go:47-50`). A second collector cannot share the
   order type yet (R5). The transport is fixed to `udp`, so the address family
@@ -246,7 +247,7 @@ Codes are not reused. Fixed, and gone from the list:
 G13 is a bug found in the architecture review of 2026-12-04.
 
 - **G13.** The `smierte` cache is keyed on the raw input and every PDU name is
-  looked up (`cmd/svipul-snmp/main.go:268`, `:305`), so it holds one entry
+  looked up (`cmd/svipul-snmp/main.go:209`, `:246`), so it holds one entry
   per instance OID ever seen, with no age limit and no clear (R15). This is
   the cost of dropping `mapback` in f660729. The fix belongs inside
   `smierte`, not back in the callers (R17). Read, not run.

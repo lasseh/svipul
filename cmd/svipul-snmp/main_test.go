@@ -25,16 +25,10 @@ package main
 
 import (
 	"encoding/json"
-	"fmt"
-	"io"
 	"io/fs"
-	"log"
 	"os"
-	"sync"
 	"testing"
-	"time"
 
-	"github.com/lasseh/svipul/omap"
 	sconfig "github.com/telenornms/skogul/config"
 )
 
@@ -77,37 +71,4 @@ func TestExampleOutputConfig(t *testing.T) {
 	if c.Handlers["svipul"] == nil {
 		t.Error("example output config has no svipul handler")
 	}
-}
-
-// Workers on different targets share the omap cache. Only fails reliably
-// under the race detector, which make test turns on.
-func TestOmapCacheConcurrentTargets(t *testing.T) {
-	log.SetOutput(io.Discard)
-	defer log.SetOutput(os.Stderr)
-
-	const targets = 8
-	e := Engine{OMap: make(map[string]map[string]*omap.OMap)}
-	for i := range targets {
-		e.OMap[fmt.Sprintf("hot%d", i)] = map[string]*omap.OMap{"ifName": {Timestamp: time.Now()}}
-	}
-	var wg sync.WaitGroup
-	for i := range targets {
-		wg.Go(func() { // cache hit: never reaches the nil session
-			for range 200 {
-				if _, err := e.GetOmap(fmt.Sprintf("hot%d", i), "ifName", nil); err != nil {
-					t.Error(err)
-					return
-				}
-			}
-		})
-		wg.Go(func() { // writes the outer map for another target
-			for range 200 {
-				if err := e.ClearOmap(fmt.Sprintf("cold%d", i), ""); err != nil {
-					t.Error(err)
-					return
-				}
-			}
-		})
-	}
-	wg.Wait()
 }

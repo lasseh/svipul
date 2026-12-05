@@ -33,9 +33,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"net/url"
-	"regexp"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/gosnmp/gosnmp"
@@ -59,11 +57,10 @@ type Task struct {
 	Result ResolveM
 }
 
-// Engine is semi-global state for SNMP, including a "cached" OMap ... map.
+// Engine is semi-global state for SNMP, including the cache of OMaps.
 type Engine struct {
-	Skogul *sconfig.Config                  // output
-	mu     sync.Mutex                       // guards OMap, which every worker shares
-	OMap   map[string]map[string]*omap.OMap // Caches/stores looked up/built omaps
+	Skogul *sconfig.Config // output
+	Maps   omap.Cache      // looked up/built omaps, shared by every worker
 }
 
 // Init reads configuration and whatnot for the engine.
@@ -76,7 +73,6 @@ func (e *Engine) Init(sc string) error {
 	if e.Skogul.Handlers["svipul"] == nil {
 		return fmt.Errorf("missing svipul handler in skogul config")
 	}
-	e.OMap = make(map[string]map[string]*omap.OMap)
 	err = smierte.Init(svipul.Config.MibModules, svipul.Config.MibPaths)
 	if err != nil {
 		svipul.Fatalf("failed to load mibs: %s", err)
@@ -84,55 +80,9 @@ func (e *Engine) Init(sc string) error {
 	return nil
 }
 
-// GetOmap builds an omap on demand, or returns an already built one.
-func (e *Engine) GetOmap(target, key string, sess *session.Session) (*omap.OMap, error) {
-	e.mu.Lock()
-	o := e.OMap[target][key]
-	if o != nil && time.Since(o.Timestamp) > svipul.Config.MaxMapAge {
-		svipul.Logf("Deleting aged out omap for %s", target)
-		e.OMap[target][key] = nil
-		o = nil
-	}
-	e.mu.Unlock()
-	if o != nil {
-		return o, nil
-	}
-	// Not under e.mu: the walk is slow, and the host lock already keeps
-	// other workers off this target.
-	o, err := omap.BuildOMap(sess, key)
-	if err != nil {
-		return nil, fmt.Errorf("failed to build IF-map: %w", err)
-	}
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	if e.OMap[target] == nil {
-		e.OMap[target] = make(map[string]*omap.OMap)
-	}
-	e.OMap[target][key] = o
-	return o, nil
-}
-
-// ClearOmap clears/nukes/empties the map cache for a target/key combo. If
-// the key is blank, ALL maps for that target is cleared.
-func (e *Engine) ClearOmap(target, key string) error {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	if key == "" {
-		svipul.Logf("Deleting all maps for %s on request", target)
-		delete(e.OMap, target)
-		return nil
-	}
-	if e.OMap[target] != nil {
-		svipul.Logf("Deleting `%s'-map for %s on request", key, target)
-		delete(e.OMap[target], key)
-		return nil
-	}
-	svipul.Logf("Map `%s' for %s not found while trying to clear chache. Nothing to do. Wohoo!", key, target)
-	return nil
-}
-
-// Run starts an SNMP session for a target and collects the specified oids,
-// if emap is true, it will use an oid/element map, building it on demand.
+// Run starts an SNMP session for a target and collects the specified oids.
+// If the order has a key or elements, it uses an omap, building it on
+// demand.
 //
 // TODO: This needs to be split up and possibly refactored. It's a bit of a
 // beast.
@@ -143,13 +93,17 @@ func (e *Engine) Run(o Order) error { //nolint:gocritic // hugeParam: by value, 
 	}
 	defer host.Unlock()
 	if o.Mode == ClearMap {
-		return e.ClearOmap(o.Target, o.Key)
+		e.Maps.Clear(o.Target, o.Key)
+		return nil
 	}
-	if len(o.Elements) > 0 {
-		if o.Key == "" {
-			svipul.Debugf("elements provided, but not key. Assuming ifName")
-			o.Key = "ifName"
-		}
+	// Without this the order would end as a GET for 0 nodes. It also
+	// means the GetElements case below always has a map.
+	if o.Mode == GetElements && len(o.Elements) == 0 {
+		return fmt.Errorf("GetElements order without elements")
+	}
+	if o.Key == "" && (len(o.Elements) > 0 || o.Mode == BuildMap) {
+		svipul.Debugf("a map is needed, but no key provided. Assuming %s", omap.DefaultKey)
+		o.Key = omap.DefaultKey
 	}
 
 	community := host.Community
@@ -164,27 +118,16 @@ func (e *Engine) Run(o Order) error { //nolint:gocritic // hugeParam: by value, 
 	svipul.Debugf("%s - starting run", o.Target)
 
 	if o.Mode == BuildMap {
-		if o.Key == "" {
-			svipul.Debugf("Requested building of a map, but no key provided. Assuming ifName")
-			o.Key = "ifName"
-		}
-
-		err := e.ClearOmap(o.Target, o.Key)
-		if err != nil {
-			return fmt.Errorf("unable to clear omap: %w", err)
-		}
-		_, err = e.GetOmap(o.Target, o.Key, sess)
-		if err != nil {
-			return fmt.Errorf("unable to build omap: %w", err)
-		}
-		return nil
+		e.Maps.Clear(o.Target, o.Key)
+		_, err = e.Maps.Get(o.Target, o.Key, sess)
+		return err
 	}
 
 	t := Task{}
 	if o.Key != "" {
-		t.OMap, err = e.GetOmap(o.Target, o.Key, sess)
+		t.OMap, err = e.Maps.Get(o.Target, o.Key, sess)
 		if err != nil {
-			return fmt.Errorf("failed to build IF-map: %w", err)
+			return err
 		}
 	}
 
@@ -220,19 +163,17 @@ func (e *Engine) Run(o Order) error { //nolint:gocritic // hugeParam: by value, 
 	t.Metric.Data = make(map[string]any)
 	switch o.Mode {
 	case GetElements:
-		nym := make([]smierte.Node, 0, len(m)*len(o.Elements))
+		var idxs []string
+		idxs, err = t.OMap.Indexes(o.Elements)
+		if err != nil {
+			return err
+		}
+		nym := make([]smierte.Node, 0, len(m)*len(idxs))
 		for _, oid := range m {
-			for _, e := range o.Elements {
-				for idx, einner := range t.OMap.NameToIdx {
-					match, _ := regexp.Match(e, []byte(idx))
-					if match {
-						eid := einner
-						nynode := oid
-						nynode.Qualified += fmt.Sprintf(".%s", eid)
-						nym = append(nym, nynode)
-					}
-
-				}
+			for _, idx := range idxs {
+				nynode := oid
+				nynode.Qualified += fmt.Sprintf(".%s", idx)
+				nym = append(nym, nynode)
 			}
 		}
 		err = sess.Get(nym, t.bwCB)
@@ -275,9 +216,9 @@ func (t *Task) saveNode(pdu gosnmp.SnmpPDU, v any) error {
 			trailer = "0"
 		} else {
 			trailer = pdu.Name[len(n.Numeric)+1:][1:]
-			if trailer != "" {
-				if t.OMap != nil && t.OMap.IdxToName[trailer] != "" {
-					trailer = t.OMap.IdxToName[trailer]
+			if trailer != "" && t.OMap != nil {
+				if name := t.OMap.Name(trailer); name != "" {
+					trailer = name
 				}
 			}
 		}
