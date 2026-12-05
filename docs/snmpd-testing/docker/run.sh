@@ -26,7 +26,8 @@ worker=$(docker compose ps -q worker)
 settle() {
 	sleep 1
 	for _ in $(seq 120); do
-		n=$(docker compose exec -T rabbitmq rabbitmqctl -q --no-table-headers list_queues messages | tr -d '[:space:]')
+		# rabbitmqctl can hang; time it out and ask again.
+		n=$(docker compose exec -T rabbitmq timeout 10 rabbitmqctl -q --no-table-headers list_queues messages | tr -d '[:space:]')
 		[ "$n" = 0 ] && return
 		sleep 0.5
 	done
