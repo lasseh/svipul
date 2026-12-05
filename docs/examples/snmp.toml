@@ -6,7 +6,7 @@
 #	
 # DefaultCommunity=public
 
-# Workers          int, number of parallel workers/threads
+# Workers          int, number of parallel workers/threads, at least 1
 #Workers=10
 
 # Debug            bool, enable more debug output

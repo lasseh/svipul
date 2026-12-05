@@ -159,5 +159,9 @@ func ParseConfig(f string) error {
 	if err != nil {
 		return fmt.Errorf("failed to read configuration file: %w", err)
 	}
+	// With no workers, orders are taken off the queue and never run.
+	if Config.Workers < 1 {
+		return fmt.Errorf("config sets Workers to %d, need at least 1", Config.Workers)
+	}
 	return nil
 }
