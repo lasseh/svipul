@@ -50,6 +50,7 @@ type Node struct {
 	Qualified string // 1.3.6.1.2.1.1.5.0 // "full", with index, no leading dot
 	Lookedup  bool   // True if key was not a pure OID
 	typ       *models.Type
+	leaf      bool // a column or a scalar: what follows it is an index
 }
 
 // lock is held around gosmi: it fills in parts of its tree the first time
@@ -123,6 +124,7 @@ func Lookup(item string) (Node, error) {
 	ret.Qualified = ret.Numeric + endy
 	ret.Name = n.Render(types.RenderName)
 	ret.typ = n.Type
+	ret.leaf = n.Kind == types.NodeColumn || n.Kind == types.NodeScalar
 	if match {
 		index := 0
 		if item[0] == '.' {
@@ -139,6 +141,19 @@ func Lookup(item string) (Node, error) {
 // found.
 func (n *Node) Index() string {
 	return strings.TrimPrefix(strings.TrimPrefix(n.Qualified, n.Numeric), ".")
+}
+
+// WalkFrom is the OID a walk for this node starts at, with no leading dot.
+// For a column or a scalar that is the node itself, whatever index was
+// given: sysName.0 and ifName.501 walk as they always have. For anything
+// else it is the OID as it was asked for. The node may then be no more
+// than the nearest parent we have a MIB for, and walking from there is
+// far more than was ordered.
+func (n *Node) WalkFrom() string {
+	if n.leaf {
+		return n.Numeric
+	}
+	return n.Qualified
 }
 
 // Value decodes v, a value as gosnmp hands it over for this node.

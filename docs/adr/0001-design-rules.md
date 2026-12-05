@@ -237,7 +237,10 @@ Codes are not reused. Fixed, and gone from the list:
   gives (`.1.3.6.1.4.1.8072.3.2.10`), not as a blank string. Half of G16:
   BITS from a textual convention were blank too and are hex now. A BITS
   value that does not arrive as bytes is passed on as it came; gosmi
-  panicked on it, which ends the process.
+  panicked on it, which ends the process. G17: a walk of an OID that no
+  loaded MIB covers starts at that OID (`Node.WalkFrom`). It started at the
+  nearest parent that is known: an order for `.1.3.6.1.4.1.2021.4`, 23 OIDs
+  on the test agent, walked `.1.3.6.1.4.1` and returned 1269 (R8).
 
 - **G3.** The host lock is per process (`inventory/inventory.go:39`). Two
   workers can poll the same target at once (R6).
@@ -254,8 +257,8 @@ Codes are not reused. Fixed, and gone from the list:
   order type yet (R5). The transport is fixed to `udp`, so the address family
   cannot be chosen per order or per worker.
 
-G16 and G17 are bugs found on 2026-12-05, while the decoding moved into
-`smierte`. They are older than that move.
+G16 is a bug found on 2026-12-05, while the decoding moved into `smierte`.
+It is older than that move.
 
 - **G16.** A BITS value whose type is a textual convention (`LacpState`, the
   type of `dot3adAggPortActorAdminState`) is sent on as hex without the names
@@ -263,12 +266,6 @@ G16 and G17 are bugs found on 2026-12-05, while the decoding moved into
   `80[pause(0)]` (R13). gosmi 0.4.4 reads such a type as an enum and drops
   the numbers of the bits, so the names cannot be placed. Seen in a test with
   a made-up value, not against a device.
-- **G17.** A `Walk` of a numeric OID that is not in the loaded MIBs walks the
-  nearest parent that is. `BulkWalk` starts from `Node.Numeric`, the node
-  that was found, and not from the OID that was ordered
-  (`session/session.go:145`). Seen against snmpd: an order for
-  `.1.3.6.1.4.1.2021.4`, which holds 23 OIDs there, walked `.1.3.6.1.4.1`
-  and returned 1269. That is a larger walk than the issuer ordered (R8).
 
 ## Decisions
 

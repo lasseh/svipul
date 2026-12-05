@@ -49,6 +49,15 @@ for order in ../../examples/orders/vm/*.json; do
 	grep -E ' (OK|FAIL) ' "$out/$name.log" | sed "s/^/$name: /"
 done
 
+# A walk of an OID we have no MIB for stays below that OID. The agent has
+# much more than this under .1.3.6.1.4.1, the nearest parent we do know.
+in=$(grep -c '"\.1\.3\.6\.1\.4\.1\.2021\.4\.' "$out/walk-no-mib.out" || true)
+all=$(grep -c '"\.1\.3\.6\.1\.4\.1\.' "$out/walk-no-mib.out" || true)
+if [ "$in" -eq 0 ] || [ "$in" -ne "$all" ]; then
+	echo "walk-no-mib: $in of $all values are below .1.3.6.1.4.1.2021.4" >&2
+	exit 1
+fi
+
 # The worker has to find the broker again on its own after a restart, and
 # run an order posted after it.
 docker compose restart rabbitmq

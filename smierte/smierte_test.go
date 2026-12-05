@@ -76,6 +76,35 @@ func TestIndex(t *testing.T) {
 	}
 }
 
+// A walk must not start higher up than what was asked for, and an index
+// on a column or scalar has never narrowed a walk.
+func TestWalkFrom(t *testing.T) {
+	tests := []struct {
+		about string
+		in    string
+		want  string
+	}{
+		{"column", "ifDescr", "1.3.6.1.2.1.2.2.1.2"},
+		{"column with an index", "ifDescr.501", "1.3.6.1.2.1.2.2.1.2"},
+		{"scalar with an index, numeric", ".1.3.6.1.2.1.1.1.0", "1.3.6.1.2.1.1.1"},
+		{"table", "ifXTable", "1.3.6.1.2.1.31.1.1"},
+		{"numeric, no MIB for it", ".1.3.6.1.4.1.2021.4", "1.3.6.1.4.1.2021.4"},
+		{"by name, no MIB for the rest", "enterprises.2021.10", "1.3.6.1.4.1.2021.10"},
+		{"column we do not know in a table we do", ".1.3.6.1.2.1.2.2.1.99", "1.3.6.1.2.1.2.2.1.99"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.about, func(t *testing.T) {
+			n, err := smierte.Lookup(tt.in)
+			if err != nil {
+				t.Fatalf("Lookup(%q): %v", tt.in, err)
+			}
+			if got := n.WalkFrom(); got != tt.want {
+				t.Errorf("Lookup(%q).WalkFrom() = %q, want %q", tt.in, got, tt.want)
+			}
+		})
+	}
+}
+
 // The values are of the Go types gosnmp gives: int for Integer, uint for
 // Counter32 and Gauge32, uint32 for TimeTicks, uint64 for Counter64,
 // []byte for OctetString and string for IpAddress and OIDs.

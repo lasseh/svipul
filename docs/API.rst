@@ -235,6 +235,10 @@ Parameters used: `Target`, `Oids`, `Mode`, `Community`, `Result`, `ID`
 Does a bulkwalk, which is generally slow. Typical use case: Discovery,
 one-offs.
 
+A walk gives what is below each OID in the order, also when no loaded MIB
+covers the OID. An index on a column or a scalar is ignored: ``ifName.501``
+walks all of ``ifName``.
+
 Example::
 
         {

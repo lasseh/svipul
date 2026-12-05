@@ -52,6 +52,9 @@ empty on Alpine.
 snmpd has, so the agent answers the end of that walk with endOfMibView. It
 has to be OK.
 
+``walk-no-mib`` walks ``.1.3.6.1.4.1.2021.4``, which no bundled MIB covers.
+The run fails if a value from outside that OID comes back, or none at all.
+
 After the orders it restarts RabbitMQ and posts one more order. The run
 fails unless the worker finds the broker again and runs that order
 (``broker-restart: ... OK``).

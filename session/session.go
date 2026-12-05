@@ -142,7 +142,7 @@ func (s *Session) BulkWalk(nodes []smierte.Node, cb func(pdu gosnmp.SnmpPDU) err
 	oids := make([]string, 0, len(nodes))
 	originals := make([]string, 0, len(nodes))
 	for _, a := range nodes {
-		numeric := fmt.Sprintf(".%s", a.Numeric)
+		numeric := fmt.Sprintf(".%s", a.WalkFrom())
 		oids = append(oids, numeric)
 		originals = append(originals, numeric)
 	}
