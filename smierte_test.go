@@ -26,8 +26,8 @@ package svipul_test
 import (
 	"testing"
 
-	"github.com/telenornms/svipul"
-	"github.com/telenornms/svipul/smierte"
+	"github.com/lasseh/svipul"
+	"github.com/lasseh/svipul/smierte"
 )
 
 func TestLoading(t *testing.T) {

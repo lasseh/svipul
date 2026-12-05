@@ -36,10 +36,10 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/lasseh/svipul"
 	"github.com/sleepinggenius2/gosmi"
 	"github.com/sleepinggenius2/gosmi/models"
 	"github.com/sleepinggenius2/gosmi/types"
-	"github.com/telenornms/svipul"
 )
 
 // Node is a rendered SMI node, e.g.: the result of a lookup.

@@ -17,6 +17,10 @@ The design goals of Svipul are, roughly:
 This repository contains the SNMP worker and a simple convenience tool for
 manually adding orders. The first parts written.
 
+It is a fork of https://github.com/telenornms/svipul, which Kristian
+Lyngstøl wrote at Telenor Norge AS, and is maintained on its own at
+https://github.com/lasseh/svipul.
+
 The worker relies on RabbitMQ to queue orders for individual polling-jobs.
 
 The SNMP worker uses Skogul (https://github.com/telenornms/skogul) to

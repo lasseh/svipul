@@ -31,8 +31,8 @@ import (
 	"time"
 
 	"github.com/gosnmp/gosnmp"
-	"github.com/telenornms/svipul"
-	"github.com/telenornms/svipul/smierte"
+	"github.com/lasseh/svipul"
+	"github.com/lasseh/svipul/smierte"
 )
 
 // Session is an SNMP connection to one target.

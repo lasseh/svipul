@@ -1,4 +1,4 @@
-module github.com/telenornms/svipul
+module github.com/lasseh/svipul
 
 go 1.27.4
 

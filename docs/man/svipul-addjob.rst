@@ -53,7 +53,7 @@ BUGS
 
 Yes.
 
-See https://github.com/telenornms/svipul for more.
+See https://github.com/lasseh/svipul for more.
 
 COPYRIGHT
 =========

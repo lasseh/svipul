@@ -39,17 +39,17 @@ import (
 	"time"
 
 	"github.com/gosnmp/gosnmp"
+	"github.com/lasseh/svipul"
 	amqp "github.com/rabbitmq/amqp091-go"
 	"github.com/telenornms/skogul"
 	sconfig "github.com/telenornms/skogul/config"
-	"github.com/telenornms/svipul"
 
 	//	"github.com/sleepinggenius2/gosmi/models"
+	"github.com/lasseh/svipul/inventory"
+	"github.com/lasseh/svipul/omap"
+	"github.com/lasseh/svipul/session"
+	"github.com/lasseh/svipul/smierte"
 	"github.com/sleepinggenius2/gosmi/types"
-	"github.com/telenornms/svipul/inventory"
-	"github.com/telenornms/svipul/omap"
-	"github.com/telenornms/svipul/session"
-	"github.com/telenornms/svipul/smierte"
 )
 
 // Task is tied to a single SNMP run/walk and a single host.

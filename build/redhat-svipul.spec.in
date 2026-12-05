@@ -5,8 +5,8 @@ Summary:        Svipul SNMP collector
 
 Group:          telenornms
 License:        LGPL-2.1
-URL:            https://github.com/telenornms/svipul
-Source0:        https://github.com/telenornms/svipul/archive/xxVxx.tar.gz
+URL:            https://github.com/lasseh/svipul
+Source0:        https://github.com/lasseh/svipul/archive/xxVxx.tar.gz
 
 
 BuildArch:      xxARCHxx

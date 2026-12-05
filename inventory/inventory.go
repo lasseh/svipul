@@ -33,7 +33,7 @@ import (
 	"fmt"
 	"sync"
 
-	"github.com/telenornms/svipul"
+	"github.com/lasseh/svipul"
 )
 
 var targets sync.Map

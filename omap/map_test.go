@@ -27,7 +27,7 @@ import (
 	"testing"
 
 	"github.com/gosnmp/gosnmp"
-	"github.com/telenornms/svipul/smierte"
+	"github.com/lasseh/svipul/smierte"
 )
 
 func TestWalkCB(t *testing.T) {

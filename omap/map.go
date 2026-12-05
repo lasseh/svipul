@@ -30,8 +30,8 @@ import (
 	"time"
 
 	"github.com/gosnmp/gosnmp"
-	"github.com/telenornms/svipul"
-	"github.com/telenornms/svipul/smierte"
+	"github.com/lasseh/svipul"
+	"github.com/lasseh/svipul/smierte"
 )
 
 // OMap is a two-way map of index to name, the typical case is ifIndex to

@@ -34,8 +34,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lasseh/svipul/omap"
 	sconfig "github.com/telenornms/skogul/config"
-	"github.com/telenornms/svipul/omap"
 )
 
 // The example orders are the API reference next to docs/API.rst, so each

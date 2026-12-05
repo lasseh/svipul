@@ -223,6 +223,7 @@ Codes are not reused. G1, G9, G11 and G12 were fixed on 2026-12-04 (3215dd5,
 5b38fe2, 05751d6, 7e3caf7) and are gone from the list. G2 was fixed on
 2026-12-05: the worker tries the broker again every 5 seconds (D2). G14 was
 fixed the same day: a walk now ends at `EndOfMibView` instead of failing.
+G10 was closed the same day: the module path is `github.com/lasseh/svipul`.
 
 - **G3.** The host lock is per process (`inventory/inventory.go:39`). Two
   workers can poll the same target at once (R6).
@@ -242,8 +243,6 @@ fixed the same day: a walk now ends at `EndOfMibView` instead of failing.
 - **G8.** Docs drift: both man pages list flags removed in 69c9821, and
   `docs/API.rst` calls GetElements "BULK GET" while the code sends plain GETs
   in chunks of 50 (R21).
-- **G10.** The module path is still `github.com/telenornms/svipul`, and the
-  man pages, unit file and RPM spec link to the telenornms repository (D1).
 
 G13 is a bug found in the architecture review of 2026-12-04.
 
@@ -259,7 +258,8 @@ Made by Lasse on 2026-12-04.
 
 - **D1 (answers Q1).** This is a hard fork. There is no write access to the
   telenornms organisation any longer, so this repository is the maintained
-  version. The module path gets renamed to the repository's home (G10).
+  version. The module path is the repository's home,
+  `github.com/lasseh/svipul`.
 - **D2 (answers Q3).** Broker loss is handled inside the worker by
   reconnecting, which is what kly's comment at that spot intended ("Some day,
   we'll handle this"). Exiting and relying on systemd is not the mechanism.
