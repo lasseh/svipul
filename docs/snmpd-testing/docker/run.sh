@@ -63,7 +63,7 @@ fi
 # the order is OK all the same, and the log says what was not sent.
 log=$out/simple-hrSWRunPerMem.log
 if grep ' FAIL ' "$log" || ! grep 'send failed' "$log" | sed 's/^/simple-hrSWRunPerMem: /' | grep .; then
-	echo "simple-hrSWRunPerMem: a result that could not be sent failed the order" >&2
+	echo "simple-hrSWRunPerMem: want no FAIL line and a 'send failed' line" >&2
 	exit 1
 fi
 

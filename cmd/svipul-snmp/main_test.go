@@ -26,7 +26,6 @@ package main
 import (
 	"bytes"
 	"log"
-	"os"
 	"strings"
 	"testing"
 
@@ -81,8 +80,9 @@ func TestRunAcksWhenSendFails(t *testing.T) {
 		t.Fatalf("output config: %v", err)
 	}
 	var logged bytes.Buffer
+	was := log.Writer()
 	log.SetOutput(&logged)
-	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	t.Cleanup(func() { log.SetOutput(was) })
 
 	c := Collector{Skogul: out}
 	c.SNMP.Connect = func(_, _ string) (snmp.Session, error) { return device{}, nil }

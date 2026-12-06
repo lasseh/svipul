@@ -277,8 +277,8 @@ Codes are not reused. Fixed, and gone from the list:
   when the output for production was decided (D8). Now the order is acked
   and the failed send is logged with the target (D12). `make agenttest`
   fails unless `simple-hrSWRunPerMem`, whose empty result Skogul refuses,
-  is OK with one `send failed` line. Not yet seen with a database that is
-  down.
+  has no FAIL line and a `send failed` line. Not yet seen with a database
+  that is down.
 
 - **G3.** The host lock is per process (`inventory/inventory.go:39`). Two
   workers can poll the same target at once (R6). D9: one worker per queue
