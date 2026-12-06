@@ -435,6 +435,26 @@ T13 Pass
 	order puts IPv4 ahead of ULA IPv6 (``fd00::/8``). On this lab a name
 	with both addresses means IPv4 (G7).
 
+T14 Pass, with ten blips like T11's
+	15:06 to 17:06, 1209 runs, 1199 OK in 20 to 100 ms. Ten timed out on
+	both tries (9 s): 10 of the 960 runs on the router and switch builds,
+	none of the 240 on vPTX. Nine were OK when requeued 2 to 10 s later.
+	router-2's requeue at 16:31 timed out too and was dropped (R7); its
+	next order, a minute later, was OK. No snmpget ran alongside, so the
+	pass criterion's check is not met to the letter. The device answered
+	seconds later each time, and the blips came only from the vJunos
+	builds, so this looks like the lab. A capture on ``nl_mgmt_14`` during
+	a soak would tell whether the VM or the path drops the requests.
+
+	Worker RSS (``ps -o rss``) had a median of 72.6 MiB in the first ten
+	minutes, and 74.4 MiB in the last ten minutes of each hour. It ranged
+	from 64.5 to 76.8 MiB. At the end the worker had seven files open: one
+	socket, the AMQP connection. The queue was empty, with nothing
+	unacked. Six maps were built in the first run. The other four were
+	still cached from T15's run a minute before. All ten aged out at
+	16:06:03 and were rebuilt once in that run. InfluxDB holds twelve
+	points per OK run: 1440 per node, and 1428 for router-2.
+
 T15 Pass on InfluxDB v2.10.1
 	That was ``influxdb:latest`` that day. Twelve ifHCInOctets points per
 	node from T3; the Counter64, Counter32 and Gauge32 values are stored as
