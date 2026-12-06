@@ -31,10 +31,13 @@ possible because it's not unlikely that it'll be switched.
 package smierte
 
 import (
+	"bytes"
 	"fmt"
 	"regexp"
 	"strings"
 	"sync"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/lasseh/svipul"
 	"github.com/sleepinggenius2/gosmi"
@@ -198,17 +201,29 @@ func (n *Node) Value(v any) any {
 		case string:
 			return raw
 		case []uint8:
-			// This one is a bit iffy, since I
-			// don't know if there are
-			// problematic octet strings out
-			// there, but I _do_ know
-			// hrSWInstalledName will fail to
-			// render sensibly without it.
-			return string(raw)
+			// Text such as hrSWInstalledName stays text. Other
+			// bytes, such as the MAC in lldpRemChassisId, get
+			// gosmi's hex: as a string, JSON would turn them into
+			// U+FFFD (G19).
+			if text(raw) {
+				return string(raw)
+			}
+			return foo.Formatted
 		default:
 			return foo.Formatted
 		}
 	default:
 		return v
 	}
+}
+
+// text tells whether b reads as text: valid UTF-8, every rune printable or
+// white space. net-snmp makes the same test per byte, ASCII only, so it
+// shows non-ASCII text as Hex-STRING where this keeps it. Six printable
+// bytes of a MAC address still pass. Ranging over bytes that are not UTF-8
+// gives U+FFFD, which is printable, so validity is checked first.
+func text(b []byte) bool {
+	return utf8.Valid(b) && !bytes.ContainsFunc(b, func(r rune) bool {
+		return !unicode.IsPrint(r) && !unicode.IsSpace(r)
+	})
 }

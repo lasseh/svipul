@@ -248,7 +248,15 @@ Codes are not reused. Fixed, and gone from the list:
   goes in and the result comes back as a metric, so the examples in
   `docs/API.rst` are tests that need no network, broker or Skogul config.
   The worker keeps the queue and the sending. The order type is the SNMP
-  collector's own; another collector gets its own (R5, R16).
+  collector's own; another collector gets its own (R5, R16). G19: an OCTET
+  STRING with no DISPLAY-HINT is sent as text only if it reads as text:
+  valid UTF-8, every character printable or white space. net-snmp makes
+  that test per byte and ASCII only, so snmpwalk shows non-ASCII text as
+  Hex-STRING where svipul keeps it. Anything else is hex, the form gosmi
+  gives without a hint (`2C 6B F5 DA 22 C0`). `lldpRemChassisId` from Junos
+  arrived as `,k` and U+FFFD before. A MAC address of six printable bytes
+  still reads as text. Only the subtype column tells, and reading it is
+  interpretation (R13).
 
 - **G3.** The host lock is per process (`inventory/inventory.go:39`). Two
   workers can poll the same target at once (R6).
@@ -292,17 +300,6 @@ G18 was found the same day, in the output of `make agenttest`.
   (`transformer/split.go:165-168`). The worker hands over one metric and
   cannot undo this (R14). It takes a change in Skogul, or an output config
   without `dictsplit` for such orders.
-
-G19 was found on 2026-12-06, against Junos in the netlab lab (T7).
-
-- **G19.** An OCTET STRING whose type has no DISPLAY-HINT is sent on as a
-  string of its bytes (`smierte/smierte.go`, `Node.Value`). JSON replaces
-  each byte that is not UTF-8 with U+FFFD, so the value is lost:
-  `lldpRemChassisId` (`LldpChassisId`) holds a MAC address as six bytes and
-  arrives as `,k` and U+FFFD characters (R13). kly's comment there doubts
-  the string form already; it is there for text such as
-  `hrSWInstalledName`, which is valid UTF-8, so a fix can tell the two
-  apart.
 
 ## Decisions
 
