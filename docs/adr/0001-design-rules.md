@@ -311,7 +311,7 @@ G18 was found the same day, in the output of `make agenttest`.
   whole metric for every value that is not a dictionary
   (`transformer/split.go:165-168`). The worker hands over one metric and
   cannot undo this (R14). It takes a change in Skogul, or an output config
-  without `dictsplit` for such orders.
+  without `dictsplit` for such orders. D14: Lasse fixes it later.
 
 G20 was read in the code on 2026-12-06, while G19 was fixed. No run has
 shown it: no order so far keys on such a column.
@@ -394,3 +394,7 @@ in `GLOSSARY.md` since the same day.
   `ifIndex`, for what it holds. It was `ifName`, beside a field of that
   name that holds the name (T15 in `docs/netlab-testing/README.rst`). Not
   changed yet.
+- **D14 (on G18).** Lasse fixes G18 later. The bug is in Skogul's
+  `dictsplit`, and nothing changes in svipul for it now. With the output
+  of D8 the copies end as calls the database function skips. That is read
+  in the code, not run.
