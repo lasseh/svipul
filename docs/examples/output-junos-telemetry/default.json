@@ -1,0 +1,24 @@
+{
+  "handlers": {
+    "svipul": {
+      "parser": "skogul",
+      "transformers": ["now", "per_interface"],
+      "sender": "tsdb"
+    }
+  },
+  "senders": {
+    "tsdb": {
+      "type": "sql",
+      "driver": "postgres",
+      "connstr": "host=127.0.0.1 port=5432 dbname=telemetry user=svipul sslmode=disable",
+      "query": "SELECT snmp_interface(${timestamp}, ${metadata.target}, ${data.ifName}, ${data.ifAlias}, ${data.ifHighSpeed}, ${data.ifOperStatus}, ${data.ifHCInOctets}, ${data.ifHCOutOctets}, ${data.ifHCInUcastPkts}, ${data.ifHCOutUcastPkts}, ${data.ifHCInMulticastPkts}, ${data.ifHCOutMulticastPkts}, ${data.ifHCInBroadcastPkts}, ${data.ifHCOutBroadcastPkts}, ${data.ifInErrors}, ${data.ifOutErrors}, ${data.ifInDiscards}, ${data.ifOutDiscards})"
+    }
+  },
+  "transformers": {
+    "per_interface": {
+      "type": "dictsplit",
+      "field": [],
+      "metadataname": "ifIndex"
+    }
+  }
+}

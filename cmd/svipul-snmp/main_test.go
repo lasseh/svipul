@@ -29,14 +29,17 @@ import (
 	sconfig "github.com/telenornms/skogul/config"
 )
 
-// The shipped output config must load and carry the handler Collector.Init
-// requires.
+// The example output configs must load and carry the handler Collector.Init
+// requires. Loading opens no connection, so this says nothing about the
+// database the second one writes to.
 func TestExampleOutputConfig(t *testing.T) {
-	c, err := sconfig.Path("../../docs/examples/output/")
-	if err != nil {
-		t.Fatalf("load: %v", err)
-	}
-	if c.Handlers["svipul"] == nil {
-		t.Error("example output config has no svipul handler")
+	for _, dir := range []string{"output", "output-junos-telemetry"} {
+		c, err := sconfig.Path("../../docs/examples/" + dir + "/")
+		if err != nil {
+			t.Fatalf("%s: load: %v", dir, err)
+		}
+		if c.Handlers["svipul"] == nil {
+			t.Errorf("%s: no svipul handler", dir)
+		}
 	}
 }

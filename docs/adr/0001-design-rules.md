@@ -276,7 +276,8 @@ Codes are not reused. Fixed, and gone from the list:
 - **G5.** A `GetElements` order whose elements match nothing fails as "GET for
   0 nodes" and is retried, although nothing is wrong with the device.
 - **G6.** An order without `mode` runs as `Walk`, the slowest mode, because it
-  is the zero value of `Mode` (`snmp/snmp.go:320`) (R8).
+  is the zero value of `Mode` (`snmp/snmp.go:320`) (R8). D7 decides what it
+  does instead.
 - **G7.** SNMP v2c on UDP/161 is hard-coded (`session/session.go:47-50`). The
   transport is fixed to `udp`, so the address family cannot be chosen per
   order or per worker. On the netlab lab (2026-12-06, T13 in
@@ -319,6 +320,16 @@ shown it: no order so far keys on such a column.
   a column of bytes, `lldpRemChassisId` say, would get names that JSON
   turns into U+FFFD (R13).
 
+G21 was read in the code on 2026-12-06, when the output for production was
+decided (D8). No run has shown it: `docs/netlab-testing/junos-telemetry/`
+lists the database being down as not tested.
+
+- **G21.** A result that cannot be sent fails its order
+  (`cmd/svipul-snmp/main.go`, `Collector.Run`), and a failed order is
+  requeued. So the device is polled a second time although it answered,
+  and the listener sleeps 1–10 s first (R7). With the `sql` sender that is
+  every order while the database is down.
+
 ## Decisions
 
 Made by Lasse on 2026-12-04.
@@ -344,3 +355,18 @@ Made by Lasse on 2026-12-04.
   transient, so R7 holds. A broker that still holds the old queue needs
   `rabbitmqctl delete_queue svipul` once, and an issuer that declares the
   queue itself must declare it durable.
+
+Made by Lasse on 2026-12-06. The terms worker, listener and collector are
+in `GLOSSARY.md` since the same day.
+
+- **D7 (answers G6).** An order without `mode` is rejected like bad JSON:
+  logged, and not retried. It ran as a walk only because `Walk` is the
+  first value of `Mode`. No doc gave mode a default, and a walk is the
+  dearest way to read a field that was left out (R8). R9 stands: mode is
+  what the order asks for, not a knob. Not built yet.
+- **D8.** In production the results go to junos-telemetry's database,
+  through Skogul's `sql` sender, as tested in lab 16
+  (`docs/netlab-testing/junos-telemetry/`). InfluxDB is not a target.
+  The output config is `docs/examples/output-junos-telemetry/`. It has
+  not run, and junos-telemetry needs the changes listed under "Before
+  production" there first.
