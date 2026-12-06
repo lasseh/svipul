@@ -397,7 +397,13 @@ in `GLOSSARY.md` since the same day.
 - **D13.** The tag `dictsplit` adds in the packaged output config is named
   `ifIndex`, for what it holds. It was `ifName`, beside a field of that
   name that holds the name (T15 in `docs/netlab-testing/README.rst`). Not
-  changed yet.
+  changed, and open again: T15 had it wrong. `dictsplit` makes the tag
+  from the key of each row of the result. `make agenttest` on 2026-12-06
+  shows the name there for an order with a key (`eth0` for a GetElements
+  order, an address for one with the key `ipAdEntAddr`) and the index
+  only for an order without a key. So `ifIndex` would be the wrong name
+  for the orders the config is used with. The two configs for
+  junos-telemetry already call the tag `ifIndex`; nothing reads it there.
 - **D14 (on G18).** Lasse fixes G18 later. The bug is in Skogul's
   `dictsplit`, and nothing changes in svipul for it now. With the output
   of D8 the copies end as calls the database function skips. That is read

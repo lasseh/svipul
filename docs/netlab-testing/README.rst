@@ -486,7 +486,13 @@ T15 Pass on InfluxDB v2.10.1
 	That was ``influxdb:latest`` that day. Twelve ifHCInOctets points per
 	node from T3; the Counter64, Counter32 and Gauge32 values are stored as
 	``unsignedLong``, the rest as strings. The tags are ``target`` and
-	``ifName``, but the example output's ``dictsplit`` puts the ifIndex in
-	that tag, while the data has a string field ``ifName`` with the name.
-	InfluxDB 2 keeps both; 3.x is said to refuse a name used for a tag and
-	a field. Production's major is still not confirmed.
+	``ifName``, and the data has a string field ``ifName`` too. InfluxDB 2
+	keeps both; 3.x is said to refuse a name used for a tag and a field.
+	Production's major is still not confirmed.
+
+	This said until 2026-12-06 that the tag holds the ifIndex. The run
+	listed the tag keys, not their values, so it did not show that. The
+	example output's ``dictsplit`` makes the tag from the key of each row
+	of the result. In ``make agenttest`` that is the name for a
+	GetElements order (``eth0``) and the index for a walk without a key
+	(``1``). The tag was not read back on Junos.
