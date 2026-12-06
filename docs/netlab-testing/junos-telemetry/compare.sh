@@ -9,10 +9,52 @@
 # non-null value per column is up to a minute older (10 s samples, and
 # its clock runs behind), so it is "older" when at or below the CLI.
 #
+# Every run first checks those verdicts on fixed values, one of them
+# wrong on purpose. With no arguments that is all it does.
+#
 # Run from ~/svipul on c-lab-srv-1 with SSHPASS set to the nodes' admin
 # password, the worker running and nothing else posting orders, so the
 # newest SNMP row is this order's.
 set -euo pipefail
+
+# One tab-separated row per interface and column, from the two CLI reads
+# ($1, $2), the SNMP row ($3) and the gNMI values ($4, or null).
+#
+# Which CLI field each column is: octets and unicast were found on quiet
+# up ports. The other columns were 0 there, as were dozens of CLI fields,
+# so they are mapped by name, and the drops fields are a guess.
+verdicts() {
+	jq -nr --argjson b "$1" --argjson a "$2" --argjson s "$3" --argjson g "$4" '
+		{in_octets: "ts.input-bytes", out_octets: "ts.output-bytes",
+		 in_unicast_pkts: "mac.input-unicasts", out_unicast_pkts: "mac.output-unicasts",
+		 in_multicast_pkts: "mac.input-multicasts", out_multicast_pkts: "mac.output-multicasts",
+		 in_broadcast_pkts: "mac.input-broadcasts", out_broadcast_pkts: "mac.output-broadcasts",
+		 in_errors: "in.input-errors", out_errors: "out.output-errors",
+		 in_discards: "in.input-drops", out_discards: "out.output-drops"} as $map
+		| def judge($v; $lo; $hi): if $v == null then "-" elif $lo == $v and $v == $hi then "same"
+			elif $lo <= $v and $v <= $hi then "within" else "DIFFERS" end;
+		def older($v; $lo; $hi): if $v == null then "-" elif $lo == $v and $v == $hi then "same"
+			elif $v <= $hi then "older" else "DIFFERS" end;
+		$s | keys[] as $i | $map | to_entries[] | .key as $c | .value as $f
+		| $s[$i][$c] as $v | $b[$i][$f] as $lo | $a[$i][$f] as $hi | ($g // {})[$i][$c] as $gv
+		| [$i, $c, $f, "cli \($lo)..\($hi)", "snmp \($v) \(judge($v; $lo; $hi))",
+			"gnmi \($gv // "-") \(older($gv; $lo; $hi))"]
+		| @tsv'
+}
+
+# The self-check: a match, a value between the reads, an older one, a
+# planted difference and a missing value must each get their verdict.
+want=$(printf '%s\t%s\t%s\n' \
+	in_octets 'snmp 10 same' 'gnmi 10 same' \
+	out_octets 'snmp 15 within' 'gnmi 5 older' \
+	in_unicast_pkts 'snmp 25 DIFFERS' 'gnmi 25 DIFFERS' \
+	out_unicast_pkts 'snmp null -' 'gnmi - -')
+got=$(verdicts '{"p":{"ts.input-bytes":10,"ts.output-bytes":10,"mac.input-unicasts":10}}' \
+	'{"p":{"ts.input-bytes":10,"ts.output-bytes":20,"mac.input-unicasts":20}}' \
+	'{"p":{"in_octets":10,"out_octets":15,"in_unicast_pkts":25}}' \
+	'{"p":{"in_octets":10,"out_octets":5,"in_unicast_pkts":25}}' | cut -f2,5,6 | sed -n 1,4p)
+[ "$got" = "$want" ] || { printf '%s: self-check failed, got:\n%s\n' "$0" "$got" >&2; exit 1; }
+
 [ $# -ge 5 ] || { echo "usage: $0 TARGET ADDRESS SNMP_HOST GNMI_HOST|- IFACE..." >&2; exit 2; }
 target=$1 addr=$2 snmp=$3 gnmi=$4
 shift 4
@@ -82,25 +124,7 @@ if [ "$gnmi" != - ]; then
 	g=$(newest "$@")
 fi
 
-# Which CLI field each column is: found on quiet up ports, where each was
-# equal to exactly one of these. Discards were 0 everywhere, so the drops
-# fields are a guess.
-jq -nr --argjson b "$before" --argjson a "$after" --argjson s "$s" --argjson g "$g" '
-	{in_octets: "ts.input-bytes", out_octets: "ts.output-bytes",
-	 in_unicast_pkts: "mac.input-unicasts", out_unicast_pkts: "mac.output-unicasts",
-	 in_multicast_pkts: "mac.input-multicasts", out_multicast_pkts: "mac.output-multicasts",
-	 in_broadcast_pkts: "mac.input-broadcasts", out_broadcast_pkts: "mac.output-broadcasts",
-	 in_errors: "in.input-errors", out_errors: "out.output-errors",
-	 in_discards: "in.input-drops", out_discards: "out.output-drops"} as $map
-	| def judge($v; $lo; $hi): if $v == null then "-" elif $lo == $v and $v == $hi then "same"
-		elif $lo <= $v and $v <= $hi then "within" else "DIFFERS" end;
-	def older($v; $lo; $hi): if $v == null then "-" elif $lo == $v and $v == $hi then "same"
-		elif $v <= $hi then "older" else "DIFFERS" end;
-	$s | keys[] as $i | $map | to_entries[] | .key as $c | .value as $f
-	| $s[$i][$c] as $v | $b[$i][$f] as $lo | $a[$i][$f] as $hi | ($g // {})[$i][$c] as $gv
-	| [$i, $c, $f, "cli \($lo)..\($hi)", "snmp \($v) \(judge($v; $lo; $hi))",
-		"gnmi \($gv // "-") \(older($gv; $lo; $hi))"]
-	| @tsv' | column -t -s $'\t'
+verdicts "$before" "$after" "$s" "$g" | column -t -s $'\t'
 jq -nr --argjson b "$before" --argjson st "$st" '
 	$st | keys[] as $i | [$i, "state", "snmp oper \($st[$i].oper) speed \($st[$i].speed) desc \($st[$i].description)",
 		"cli oper \($b[$i].oper) speed \($b[$i].speed) desc \($b[$i].description)"] | @tsv' | column -t -s $'\t'

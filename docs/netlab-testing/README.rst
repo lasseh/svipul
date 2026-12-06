@@ -174,6 +174,11 @@ from counters that moved. The codes below are for referring to the tests.
 Each test names the ADR rule or known gap it checks, and the order in
 ``docs/examples/orders/lab/`` it uses.
 
+A script that compares two outputs proves nothing until it has reported
+a difference. Give it one planted on purpose first, and only then trust
+its "same". ``junos-telemetry/compare.sh`` does that at the start of
+every run.
+
 The net-snmp image has the standard MIBs of alpine, which lack BGP4-MIB,
 LLDP-MIB and Juniper's: give net-snmp numeric OIDs for those. With
 ``-Oq`` it prints enums without their number (``up``, where svipul sends
