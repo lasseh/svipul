@@ -398,6 +398,13 @@ T7 G16 seen on a device, and a new gap (G19)
 	which has no DISPLAY-HINT, arrives in the JSON as ``,k`` and U+FFFD
 	characters: the bytes are lost (G19).
 
+	Run again with G19 fixed (1613627), the same order on the same four
+	nodes: all 15 chassis IDs are the hex that ``snmpwalk -Ox`` gives for
+	lldpRemChassisId (``2C 6B F5 DA 22 C0``), and every other
+	lldpRemTable value equals the first run's. The two runs are
+	``results/walk-lldp-rem.e2c84a1.json`` and
+	``results/walk-lldp-rem.json`` on the lab server.
+
 T8 Pass for G17, G18 at scale
 	150 OIDs on the router and switch builds and 348 on vPTX, all under
 	the requested OID and the same set snmpwalk gives. Each order sent one
