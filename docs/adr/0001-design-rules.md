@@ -282,8 +282,8 @@ Codes are not reused. Fixed, and gone from the list:
   Read in the code when the output for production was decided (D8). Now the
   order is acked and the failed send is logged with the target (D12). `make
   agenttest` fails unless `simple-hrSWRunPerMem`, whose empty result Skogul
-  refuses, has no FAIL line and a `send failed` line. Seen with the
-  database stopped for a minute: L4.
+  refuses, has no FAIL line and a `send failed` line. Seen on Junos with
+  the database stopped for a minute: L4.
 
   The rest of G5: a `GetElements` order whose elements match nothing failed
   as "GET for 0 nodes" and was requeued, although nothing is wrong with the
@@ -307,7 +307,7 @@ Codes are not reused. Fixed, and gone from the list:
   remembered it is 9 s again. A name with one family is looked up twice per
   order now, before it was once, each lookup with a limit of 3 s.
   `IPv6First=false` in `snmp.toml` gives the old behaviour. The tests fake
-  the resolver and the device (`snmp/family_test.go`); seen on the lab in
+  the resolver and the device (`snmp/family_test.go`); seen on Junos in
   L2 and L3.
 
 - **G3.** The host lock is per process (`inventory/inventory.go:39`). Two
@@ -346,17 +346,6 @@ G18 was found the same day, in the output of `make agenttest`.
   cannot undo this (R14). It takes a change in Skogul, or an output config
   without `dictsplit` for such orders. D14: Lasse fixes it later.
 
-G22 was measured on the netlab lab on 2026-12-06 (L6 in
-`docs/netlab-testing/README.rst`).
-
-- **G22.** Orders for targets that do not answer keep the others from
-  running. A failed order holds its listener for the attempt, 9 s, and for
-  the 1–10 s sleep before its one requeue (R7). With ten listeners, 31
-  such orders posted ahead of orders for ten live nodes held every
-  listener past the 30 s the orders live: none of the ten ran. Mixed
-  three to one, six of ten ran, the last after 28 s. A name with both
-  address families adds 3 s the first time (D10). Not decided what to do.
-
 G20 was read in the code on 2026-12-06, while G19 was fixed. No run has
 shown it: no order so far keys on such a column.
 
@@ -365,6 +354,17 @@ shown it: no order so far keys on such a column.
   is the name a `GetElements` result is filed under, so an order keyed on
   a column of bytes, `lldpRemChassisId` say, would get names that JSON
   turns into U+FFFD (R13).
+
+G22 was measured on the netlab lab on 2026-12-06 (L6 in
+`docs/netlab-testing/README.rst`).
+
+- **G22.** Orders for targets that do not answer keep the others from
+  running. A failed order holds its listener for the attempt, 9 s, and for
+  the 1–10 s sleep before its one requeue (R7). With ten listeners, 31
+  such orders posted ahead of orders for ten nodes that answer held every
+  listener past the 30 s an order has: none of the ten ran. Mixed three to
+  one, six of ten ran, the last after 28 s. A name with both address
+  families adds 3 s the first time (D10). Not decided what to do.
 
 ## Decisions
 
@@ -439,5 +439,5 @@ in `GLOSSARY.md` since the same day.
   the tag `ifIndex`; nothing reads it there.
 - **D14 (on G18).** Lasse fixes G18 later. The bug is in Skogul's
   `dictsplit`, and nothing changes in svipul for it now. With the output
-  of D8 the copies end as calls the database function skips. That is read
-  in the code, not run.
+  of D8 the copies end as calls the database function skips. Seen in lab
+  16 on 2026-12-06: a walk keyed on OIDs was OK and wrote no row.

@@ -355,11 +355,14 @@ The worker started and listened. ``interface-counters`` for
 13 ``oper-status`` and 13 ``high-speed`` rows in ``telemetry_generic``,
 and 13 rows in ``interfaces``, ge-0/0/0 with its description ``probe-a``.
 
-Orders of another shape for the same device, posted one at a time, each
-``OK`` with no error in the log:
+Orders of another shape for the same device. None gave an error from
+the output:
 
 - ``walk-jnx-operating``, a walk keyed on OIDs, and ``get-system`` wrote
   nothing. They carry no ``ifName``, so the function skips every call.
+  Posted together, one of the two was refused because the other held
+  the target's lock, and was ``OK`` on the requeue. Posted again one at
+  a time, both were ``OK``. No row either time.
 - ``walk-if``, a walk of ifTable and ifXTable, wrote 35 rows in
   ``interface_counters``, 70 in ``telemetry_generic`` and 22 new rows in
   ``interfaces``, where ``interface-counters`` wrote 13: the walk has no

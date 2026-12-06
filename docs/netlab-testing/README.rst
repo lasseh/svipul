@@ -239,8 +239,8 @@ T4 The interface map
 T5 Elements that match nothing
 	``"elements": ["^nosuch-"]``. When this was run it failed as "GET for 0
 	nodes" and was requeued (G5), and the test passed by showing that on
-	Junos. G5 is fixed since: the order is acked and logged. That has not
-	run on Junos. Order ``elements-nomatch``.
+	Junos. G5 is fixed since: the order is acked and logged, as L5 below
+	shows on Junos. Order ``elements-nomatch``.
 
 T6 A key other than ifName
 	bgpPeerState, bgpPeerFsmEstablishedTime and bgpPeerInUpdates with
@@ -318,7 +318,7 @@ T13 IPv6 (G7)
 	(``sudo tcpdump -ni nl_mgmt_14 udp port 161``). G7 says the family
 	cannot be chosen; this shows which one is used. Order ``get-system``.
 	Since this was run, a name with both addresses is asked over IPv6
-	first (D10). That has not run on the lab.
+	first (D10): L2 and L3 below.
 
 T14 Soak
 	``svipul-addjob -sleep 60s`` with one T3 order per node, for two hours,
@@ -532,8 +532,8 @@ L3 IPv4 when IPv6 gives no answer (D10). Pass
 	to and from router-5 and router-2 shows why: the server sends three
 	neighbour solicitations for the node's IPv6 address, gets no
 	advertisement, and never sends the request. All eleven vJunos-router
-	and vJunos-switch nodes of the two labs were moved to IPv4 like this,
-	3 s each. The two vPTX nodes were polled over IPv6.
+	and vJunos-switch nodes of the two labs were moved to IPv4 after 3 s
+	over IPv6. The two vPTX nodes were polled over IPv6.
 
 	Two orders failed after 12 s, for netops-router-3 (in L5) and
 	netops-router-5 (in L6): after the 3 s over IPv6, the map build got no
@@ -553,27 +553,29 @@ L5 Elements that match nothing (G5). Pass
 
 L6 Targets that do not answer. Measured, and a gap: G22
 	31 orders for targets that do not answer: a GET for each of
-	192.168.14.201 to .230, where nothing lives, and one for
+	192.168.14.201 to .230, where there is no host, and one for
 	``clab-ml-16-r2`` with a wrong community, a name with both families.
-	Ten ``elements`` orders, one for each node of lab 14. One
-	``svipul-addjob`` posted them, so every order lived 30 s.
+	Ten ``elements`` orders, one for each node of lab 14. Each mix was
+	posted by one ``svipul-addjob``, so its orders all expired 30 s after
+	the post.
 
-	==================================  ========  =========================
-	Posted                              Live OK   After
-	==================================  ========  =========================
-	The ten live orders alone           10 of 10  0 to 3 s; router-5 20 s
-	The 31 first, then the ten live     0 of 10   all ten expired
-	The name, then three silent and
-	one live, ten times                 6 of 10   0, 0, 10, 23, 27 and 28 s
-	==================================  ========  =========================
+	==================================  ========  =======================
+	Order of the post                   Nodes OK  Seconds after the post
+	==================================  ========  =======================
+	The ten for the nodes alone         10 of 10  0 to 3; router-5 20
+	The 31 first, then the ten          0 of 10   none ran
+	Mixed, three silent to one node     6 of 10   0, 0, 10, 23, 27 and 28
+	==================================  ========  =======================
 
-	A silent target holds a listener for its 9 s attempt (12 s the first
-	time for the name with both families) and for the 1 to 10 s the
-	listener sleeps before the requeue. In the second row the queue was
-	empty 44 s after the post. By then twenty of the silent orders had
-	failed once and ten of those twice, and no listener had been free for
-	a live order inside its 30 s. In the first row four nodes were moved
-	to IPv4, 3 s each, and router-5 failed once, as under L3.
+	In the third row the name came first, then three silent targets and
+	one node, ten times. A silent target holds a listener for its 9 s
+	attempt (12 s the first time for the name with both families) and for
+	the 1 to 10 s the listener sleeps before the requeue. In the second
+	row the queue was empty 44 s after the post. By then twenty of the
+	silent orders had failed once and ten of those twice, and no listener
+	had been free for a node's order inside its 30 s. In the first row
+	five nodes were moved to IPv4: four were OK 3 s late, and router-5
+	failed once, as under L3.
 
 Not tested in that run: ``IPv6First=false``; a node that answers over IPv6
 and then stops; an agent that answers the first request with an error; a
