@@ -44,11 +44,11 @@ vjunos-switch   26.2R1.7      switch-1, -2, -3        104, 109, 110
 
 - Every node runs OSPF, iBGP (AS 65014) and LLDP, and has
   ``system management-instance``: the management port is in ``mgmt_junos``.
-- It is also netops-automation's lab. Those workers commit changes to it,
-  as merges only, so a community added here survives them. Their tests set
-  ``snmp location`` and ``contact`` on some nodes, so sysLocation and
-  sysContact can change during a run. Do not take the lab down or restart
-  it for a test.
+- It is also netops-automation's lab. Those workers commit changes to it
+  as merges, so a community added here survives them, unless a change
+  deletes ``snmp`` or rolls back past it. Some nodes carry test values in
+  ``snmp location`` and ``contact``, so sysLocation and sysContact can
+  change during a run. Do not take the lab down or restart it for a test.
 - ``junos-gnmi`` (lab 16, 192.168.16.101-103) is the second choice. It has
   a 26.2 router, a 23.4 router and a 26.2 switch, and the junos-telemetry
   collector uses it. The same template works there.
