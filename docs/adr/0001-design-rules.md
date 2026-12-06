@@ -200,7 +200,12 @@ replaceable. Anything that needs knowledge of the wider system stays outside it.
   comments say plainly what is missing, uncertain or likely to change. Keep
   doing that: note shortcuts and doubts in a comment where they are, and do
   not present experimental behaviour as stable. 0.1.x promises no stability.
-  *Stated throughout.*
+  A test result in the docs names the run that showed it (the command, log
+  or query). What no run showed goes under "Not tested".
+  *Stated throughout. The rule for test results is ours, from 2026-12-06:
+  the write-ups of the netlab tests were corrected three times for saying
+  more than their runs showed (e2c84a1, 425e3ee, and 2804837 before it was
+  amended).*
 - **R21. The API is `docs/API.rst` plus the example orders.** A change to
   order fields, modes or result shape updates `docs/API.rst` and adds or
   updates an order under `docs/examples/orders/` in the same change. A release

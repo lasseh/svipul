@@ -12,6 +12,10 @@ The five default triage labels, recorded as a `Status:` line in each issue file.
 
 Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
 
+### Review
+
+Review every branch with `/mattpocock-skills:code-review` against `main` before reporting it done, docs and test write-ups included. The standards are the rules in `docs/adr/0001-design-rules.md`.
+
 ## Commit messages
 
 Write commit messages the way kly (the upstream author) wrote the first 73. This replaces the message format of the global Git Conventions and the `fix: ...` example in `/commit`: no `type:` prefix, no lowercase subject. The rest of Git Conventions still applies (branch naming, explicit staging, one logical change per commit). The December 2026 `type: subject` commits are the dropped format; keep their habit of citing ADR rule codes, e.g. `(ADR-0001 G11)`, where a change implements one.
