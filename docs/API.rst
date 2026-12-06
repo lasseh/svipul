@@ -90,7 +90,7 @@ All possible fields in an order are::
 	Oids      []string // OIDs, also accepts logical names (e.g.: ifName)
 	Elements  []string // Elemnts, if GetElements mode. Elements == interfaces (could be other in the future)
 	Key       string   // Map key to use for looking up elements
-	Mode      Mode     // What mode to use
+	Mode      Mode     // What mode to use, required
 	Community string   `json:",omitempty"` // Community to use, blank == figure it out yourself/use default (meaning depends on issuer)
 	ID        string   `json:",omitempty"`
 	Result    ResolveM // Auto (default) = resolve based on input, OID = leave OIDs unresolved, Resolve = try to resolve

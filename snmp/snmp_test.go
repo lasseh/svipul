@@ -311,8 +311,8 @@ func TestRunRefusesNoMode(t *testing.T) {
 	a := &fakeAgent{vars: agentVars}
 	e := &snmp.Engine{Connect: a.connect}
 	m, err := e.Run(snmp.Order{Target: "vm-lol1", Oids: []string{"sysName.0"}})
-	if err == nil || !strings.Contains(err.Error(), "without a mode") {
-		t.Errorf("error is %v, want one about the missing mode", err)
+	if err == nil || !strings.Contains(err.Error(), `"vm-lol1" has no mode`) {
+		t.Errorf("error is %v, want one that names the target and the missing mode", err)
 	}
 	if m != nil {
 		t.Errorf("got a result from an order without a mode: %v", m)
@@ -427,8 +427,8 @@ func TestExampleOrders(t *testing.T) {
 func TestOrderRejectsNoMode(t *testing.T) {
 	var o snmp.Order
 	err := json.Unmarshal([]byte(`{"target": "vm-lol1", "oids": ["sysName.0"]}`), &o)
-	if err == nil || !strings.Contains(err.Error(), "mode") {
-		t.Errorf("error is %v, want one that names the mode", err)
+	if err == nil || !strings.Contains(err.Error(), `"vm-lol1" has no mode`) {
+		t.Errorf("error is %v, want one that names the target and the missing mode", err)
 	}
 }
 

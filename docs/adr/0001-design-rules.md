@@ -269,8 +269,9 @@ Codes are not reused. Fixed, and gone from the list:
   interpretation (R13). G6: an order without `mode` ran as a walk, because
   `Walk` was the zero value of `Mode`. Now it does not decode, so the queue
   drops it like bad JSON (D7), and `Run` refuses a Go caller's order
-  without a mode before it asks for a session. Shown by the tests; not yet
-  seen against a device.
+  without a mode before it asks for a session. `make agenttest` posts such
+  an order (`no-mode`) and fails unless the worker logs which target it
+  was for and runs nothing. Not yet seen on the lab.
 
 - **G3.** The host lock is per process (`inventory/inventory.go:39`). Two
   workers can poll the same target at once (R6). D9: one worker per queue

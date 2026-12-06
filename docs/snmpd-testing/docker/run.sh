@@ -64,7 +64,7 @@ docker compose exec -T worker /svipul/svipul-addjob -broker "$broker" docs/snmpd
 settle
 docker logs "$worker" 2>&1 >/dev/null | tail -n +$((seen_log + 1)) >"$out/no-mode.log"
 seen_log=$(docker logs "$worker" 2>&1 >/dev/null | wc -l)
-if ! grep 'order without a mode' "$out/no-mode.log" | sed 's/^/no-mode: /' | grep . ||
+if ! grep 'order for "vm-lol1" has no mode' "$out/no-mode.log" | sed 's/^/no-mode: /' | grep . ||
 	grep -E ' (OK|FAIL) ' "$out/no-mode.log"; then
 	echo "no-mode: the order was not dropped where it is decoded" >&2
 	exit 1

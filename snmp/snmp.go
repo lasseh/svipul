@@ -84,7 +84,7 @@ func (e *Engine) connect(target, community string) (Session, error) {
 // beast.
 func (e *Engine) Run(o Order) (*skogul.Metric, error) { //nolint:gocritic // hugeParam: by value, Run defaults o.Key on its own copy
 	if o.Mode == 0 {
-		return nil, fmt.Errorf("order without a mode")
+		return nil, fmt.Errorf("order for %q has no mode", o.Target)
 	}
 	host, err := inventory.LockHost(o.Target)
 	if err != nil {
@@ -261,7 +261,7 @@ type Order struct {
 	Oids      []string // OIDs, also accepts logical names (e.g.: ifName)
 	Elements  []string // Elemnts, if GetElements mode. Elements == interfaces (could be other in the future)
 	Key       string   // Map key to use for looking up elements
-	Mode      Mode     // What mode to use
+	Mode      Mode     // What mode to use, required
 	Community string   `json:",omitempty"` // Community to use, blank == figure it out yourself/use default (meaning depends on issuer)
 	ID        string   `json:",omitempty"`
 	Result    ResolveM // Auto (default) = resolve based on input, OID = leave OIDs unresolved, Resolve = try to resolve
@@ -279,7 +279,7 @@ func (o *Order) UnmarshalJSON(b []byte) error {
 		return err
 	}
 	if o.Mode == 0 {
-		return fmt.Errorf("order without a mode")
+		return fmt.Errorf("order for %q has no mode", o.Target)
 	}
 	return nil
 }

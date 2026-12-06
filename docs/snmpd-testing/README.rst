@@ -57,7 +57,7 @@ The run fails if a value from outside that OID comes back, or none at all.
 
 Then it posts ``docker/no-mode.json``, an order without a mode. The run
 fails unless the worker logs that it dropped the order and no listener ran
-it (``no-mode: ... order without a mode``).
+it (``no-mode: ... order for "vm-lol1" has no mode``).
 
 After the orders it restarts RabbitMQ and posts one more order. The run
 fails unless the worker finds the broker again and runs that order
