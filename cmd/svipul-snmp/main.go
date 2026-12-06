@@ -33,32 +33,22 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"net/url"
-	"strings"
 	"time"
 
-	"github.com/gosnmp/gosnmp"
 	"github.com/lasseh/svipul"
 	amqp "github.com/rabbitmq/amqp091-go"
 	"github.com/telenornms/skogul"
 	sconfig "github.com/telenornms/skogul/config"
 
-	"github.com/lasseh/svipul/inventory"
-	"github.com/lasseh/svipul/omap"
-	"github.com/lasseh/svipul/session"
 	"github.com/lasseh/svipul/smierte"
+	"github.com/lasseh/svipul/snmp"
 )
 
-// Task is tied to a single SNMP run/walk and a single host.
-type Task struct {
-	OMap   *omap.OMap    // Engine populates uniquely for each target
-	Metric skogul.Metric // New metric for each run.
-	Result ResolveM
-}
-
-// Engine is semi-global state for SNMP, including the cache of OMaps.
+// Engine is what the workers share: the SNMP engine that carries out the
+// orders, and the Skogul config their results leave through.
 type Engine struct {
 	Skogul *sconfig.Config // output
-	Maps   omap.Cache      // looked up/built omaps, shared by every worker
+	SNMP   snmp.Engine     // carries out the orders, has the cache of OMaps
 }
 
 // Init reads configuration and whatnot for the engine.
@@ -78,115 +68,15 @@ func (e *Engine) Init(sc string) error {
 	return nil
 }
 
-// Run starts an SNMP session for a target and collects the specified oids.
-// If the order has a key or elements, it uses an omap, building it on
-// demand.
-//
-// TODO: This needs to be split up and possibly refactored. It's a bit of a
-// beast.
-func (e *Engine) Run(o Order) error { //nolint:gocritic // hugeParam: by value, Run defaults o.Key on its own copy
-	host, err := inventory.LockHost(o.Target)
-	if err != nil {
-		return fmt.Errorf("unable to acquire host lock: %w", err)
-	}
-	defer host.Unlock()
-	if o.Mode == ClearMap {
-		e.Maps.Clear(o.Target, o.Key)
-		return nil
-	}
-	// Without this the order would end as a GET for 0 nodes. It also
-	// means the GetElements case below always has a map.
-	if o.Mode == GetElements && len(o.Elements) == 0 {
-		return fmt.Errorf("GetElements order without elements")
-	}
-	if o.Key == "" && (len(o.Elements) > 0 || o.Mode == BuildMap) {
-		svipul.Debugf("a map is needed, but no key provided. Assuming %s", omap.DefaultKey)
-		o.Key = omap.DefaultKey
-	}
-
-	community := host.Community
-	if o.Community != "" {
-		community = o.Community
-	}
-	sess, err := session.NewSession(o.Target, community)
-	if err != nil {
-		return fmt.Errorf("session creation failed: %w", err)
-	}
-	defer sess.Finalize()
-	svipul.Debugf("%s - starting run", o.Target)
-
-	if o.Mode == BuildMap {
-		e.Maps.Clear(o.Target, o.Key)
-		_, err = e.Maps.Get(o.Target, o.Key, sess)
+// Run carries out an order and sends the result, if the order has one, to
+// the svipul handler.
+func (e *Engine) Run(o *snmp.Order) error {
+	m, err := e.SNMP.Run(*o)
+	if err != nil || m == nil {
 		return err
 	}
-
-	t := Task{}
-	if o.Key != "" {
-		t.OMap, err = e.Maps.Get(o.Target, o.Key, sess)
-		if err != nil {
-			return err
-		}
-	}
-
-	lookedup := false
-	m := make([]smierte.Node, 0, len(o.Oids))
-	for _, arg := range o.Oids {
-		nym, err := smierte.Lookup(arg)
-		if err != nil {
-			return fmt.Errorf("unable to look up oid: %w", err)
-		}
-		m = append(m, nym)
-		if nym.Lookedup {
-			lookedup = true
-		}
-	}
-	if o.Result == Auto {
-		if lookedup {
-			t.Result = Resolve
-		} else {
-			t.Result = OID
-		}
-	} else {
-		t.Result = o.Result
-	}
-	if len(m) < 1 {
-		return fmt.Errorf("trying to start rul with 0 oids?")
-	}
-	t.Metric.Metadata = make(map[string]any)
-	t.Metric.Metadata["target"] = o.Target
-	if o.ID != "" {
-		t.Metric.Metadata["id"] = o.ID
-	}
-	t.Metric.Data = make(map[string]any)
-	switch o.Mode {
-	case GetElements:
-		var idxs []string
-		idxs, err = t.OMap.Indexes(o.Elements)
-		if err != nil {
-			return err
-		}
-		nym := make([]smierte.Node, 0, len(m)*len(idxs))
-		for _, oid := range m {
-			for _, idx := range idxs {
-				nynode := oid
-				nynode.Qualified += fmt.Sprintf(".%s", idx)
-				nym = append(nym, nynode)
-			}
-		}
-		err = sess.Get(nym, t.bwCB)
-	case Walk:
-		err = sess.BulkWalk(m, t.bwCB)
-	case Get:
-		err = sess.Get(m, t.bwCB)
-	default:
-		return fmt.Errorf("unsupported mode")
-	}
-	if err != nil {
-		return fmt.Errorf("snmp get/walk failed: %w", err)
-	}
 	c := skogul.Container{}
-	c.Metrics = append(c.Metrics, &t.Metric)
+	c.Metrics = append(c.Metrics, m)
 
 	err = e.Skogul.Handlers["svipul"].Handler.TransformAndSend(&c)
 	if err != nil {
@@ -195,184 +85,17 @@ func (e *Engine) Run(o Order) error { //nolint:gocritic // hugeParam: by value, 
 	return nil
 }
 
-// bwCB is the callback used for each PDU received during an SNMP GET of
-// some sort. It looks the PDU up once, and stores the decoded value under
-// the name and element that gave.
-func (t *Task) bwCB(pdu gosnmp.SnmpPDU) error {
-	n, err := smierte.Lookup(pdu.Name)
-	if err != nil {
-		svipul.Logf("PDU/Node lookup failed during callback: %v", err)
-	}
-	v := n.Value(pdu.Value)
-	if t.Result == OID {
-		t.Metric.Data[pdu.Name] = v
-		return nil
-	}
-	var name = pdu.Name
-	var element = ""
-
-	if err == nil {
-		name = n.Name
-		element = n.Index()
-		if element == "" {
-			svipul.Logf("trailer-issues: %s vs %v", n.Numeric, pdu)
-			element = "0"
-		} else if t.OMap != nil {
-			if en := t.OMap.Name(element); en != "" {
-				element = en
-			}
-		}
-	}
-
-	if t.Metric.Data[element] == nil {
-		t.Metric.Data[element] = make(map[string]any)
-	}
-	(t.Metric.Data[element].(map[string]any))[name] = v
-	return nil
+// job is an order and the delivery it came in, which is what gets acked.
+type job struct {
+	snmp.Order
+	delivery amqp.Delivery
 }
 
-// Order is the central object for kicking Svipul into action. An order
-// always operates on a target (a host/switch, either IP address or
-// hostname) and using a mode. Depending on the mode, Svipul can either
-// request OIDS from the target system, build table/element maps or clear
-// the map cache. There are more than one method of getting OIDS.
-//
-// OIDs can be provided either as a list of numeric IDs, or by the symbolic
-// names. E.g.: .1.3.6.1.2.1.1.5.0 is valid, but so is ifHCInOctets. At the
-// time of this writing, ifHCInOctets.10 is NOT valid, but that is planned
-// for the future.
-//
-// If the Elements array is populated, an element map will be used to fetch
-// oids for the matching elements. More plainly: Elements can match
-// interface names and then Svipul will build up GET requests for the
-// provided OIDs for each index.
-//
-// If Key is provided, that is used as the Key to build an element map. By
-// default, ifName is used, making the defaults suitable for looking up
-// OIDS under ifTable and ifXTable.
-//
-// Community is the community to use to connect to the host.
-//
-// ID is an optional identification which is not used by Svipul at all, but
-// included in the result to allow a caller to match the order to the
-// result.
-//
-// Result determines how the result is formatted. By default, it will try
-// to match the input. E.g.: If numeric OIDs were used in the input, that's
-// used in the output. If symbolic names were used, that's used for the
-// result by default. This behavior can be overridden by providing "oid" to
-// leave OIDs unresolved and "Resolve" to attempt to always resolve them.
-type Order struct {
-	Target    string   // Host/target
-	Oids      []string // OIDs, also accepts logical names (e.g.: ifName)
-	Elements  []string // Elemnts, if GetElements mode. Elements == interfaces (could be other in the future)
-	Key       string   // Map key to use for looking up elements
-	Mode      Mode     // What mode to use
-	Community string   `json:",omitempty"` // Community to use, blank == figure it out yourself/use default (meaning depends on issuer)
-	ID        string   `json:",omitempty"`
-	Result    ResolveM // Auto (default) = resolve based on input, OID = leave OIDs unresolved, Resolve = try to resolve
-	delivery  amqp.Delivery
-}
-
-func (o Order) String() string {
-	return o.Target
-}
-
-type ResolveM int
-
-const (
-	Auto ResolveM = iota
-	OID
-	Resolve
-)
-
-func (r *ResolveM) UnmarshalJSON(b []byte) error {
-	var s string
-	if err := json.Unmarshal(b, &s); err != nil {
-		return err
-	}
-	s = strings.ToLower(s)
-	switch s {
-	case "auto":
-		*r = Auto
-	case "oid":
-		*r = OID
-	case "resolve":
-		*r = Resolve
-	default:
-		return fmt.Errorf("invalid resolver mode: %s", s)
-	}
-	return nil
-}
-
-func (r ResolveM) MarshalJSON() ([]byte, error) {
-	switch r {
-	case Auto:
-		return []byte("\"Auto\""), nil
-	case OID:
-		return []byte("\"OID\""), nil
-	case Resolve:
-		return []byte("\"Resolve\""), nil
-	default:
-		return []byte("\"\""), fmt.Errorf("invalid resolve mode %d", r)
-	}
-}
-
-type Mode int
-
-const (
-	Walk        Mode = iota // Do a walk
-	Get                     // Get just these oids
-	GetElements             // Get these specific oids, but per elements
-	BuildMap                // Build an OMap
-	ClearMap                // Clear the OMap cache
-)
-
-func (m *Mode) UnmarshalJSON(b []byte) error {
-	var s string
-	if err := json.Unmarshal(b, &s); err != nil {
-		return err
-	}
-	s = strings.ToLower(s)
-	switch s {
-	case "walk":
-		*m = Walk
-	case "get":
-		*m = Get
-	case "getelements":
-		*m = GetElements
-	case "buildmap":
-		*m = BuildMap
-	case "clearmap":
-		*m = ClearMap
-	default:
-		return fmt.Errorf("invalid mode: %s", s)
-	}
-	return nil
-}
-
-func (m Mode) MarshalJSON() ([]byte, error) {
-	switch m {
-	case Walk:
-		return []byte("\"Walk\""), nil
-	case Get:
-		return []byte("\"Get\""), nil
-	case GetElements:
-		return []byte("\"GetElements\""), nil
-	case BuildMap:
-		return []byte("\"BuildMap\""), nil
-	case ClearMap:
-		return []byte("\"ClearMap\""), nil
-	default:
-		return []byte("\"\""), fmt.Errorf("invalid mode %d", m)
-	}
-}
-
-func (e *Engine) Listener(c chan Order, name string) {
+func (e *Engine) Listener(c chan job, name string) {
 	svipul.Debugf("Starting listener %s...", name)
 	for order := range c {
 		now := time.Now()
-		err := e.Run(order)
+		err := e.Run(&order.Order)
 		since := time.Since(now).Round(time.Millisecond * 10)
 		if err != nil {
 			requeue := true
@@ -416,7 +139,7 @@ func main() {
 	if err != nil {
 		svipul.Fatalf("Couldn't initialize engine: %s", err)
 	}
-	c := make(chan Order)
+	c := make(chan job)
 	for i := range svipul.Config.Workers {
 		go e.Listener(c, fmt.Sprintf("%d", i))
 		time.Sleep(time.Microsecond * 20)
@@ -443,7 +166,7 @@ const reconnectDelay = 5 * time.Second
 // amqp091's own Recovery is not used: it keeps the Channel, so an ack for an
 // order taken before the loss would reach the new channel with a delivery tag
 // that channel never issued.
-func consume(c chan<- Order) error {
+func consume(c chan<- job) error {
 	conn, err := amqp.Dial(svipul.Config.Broker)
 	if err != nil {
 		return fmt.Errorf("can't connect to broker: %w", err)
@@ -487,8 +210,8 @@ func consume(c chan<- Order) error {
 	}
 	svipul.Logf("Listening for orders")
 	for d := range msgs {
-		order := Order{}
-		err = json.Unmarshal(d.Body, &order)
+		order := job{delivery: d}
+		err = json.Unmarshal(d.Body, &order.Order)
 		if err != nil {
 			svipul.Logf("order json unmarshal: %s", err)
 			if err2 := d.Reject(false); err2 != nil {
@@ -496,7 +219,6 @@ func consume(c chan<- Order) error {
 			}
 			continue
 		}
-		order.delivery = d
 		c <- order
 	}
 	// The library reports the reason before it closes msgs. There is none

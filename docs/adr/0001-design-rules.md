@@ -120,7 +120,7 @@ replaceable. Anything that needs knowledge of the wider system stays outside it.
 - **R10. Answer in the form the issuer asked.** Numeric OIDs in, numeric out;
   names in, names out; `Result` overrides. Do not change a default to
   something "better": add an override.
-  *Stated: `Order` doc comment in `cmd/svipul-snmp/main.go`.*
+  *Stated: `Order` doc comment in `snmp/snmp.go`.*
 - **R11. The issuer owns correlation. Svipul echoes `ID` and tracks nothing.**
   Result metadata stays flat and small (`target`, `id`) so Skogul transformers
   can work on it. The order is deliberately not embedded in the result
@@ -171,12 +171,13 @@ replaceable. Anything that needs knowledge of the wider system stays outside it.
   behind `smierte` because kly expects to replace it; `log` sits behind
   `svipul.Log*` so call sites survive a change; `omap` takes its own `Walker`
   interface, not a session. Add wrappers on demand. SNMP-only types live in
-  the SNMP packages (`Node` in `smierte`, `Walker` in `omap`). The root
-  package holds only what every collector shares (R5).
+  the SNMP packages (`Node` in `smierte`, `Walker` in `omap`, `Order` in
+  `snmp`). The root package holds only what every collector shares (R5).
   *Stated: comments in `smierte/smierte.go` and `log.go`. The placement of the
-  types is ours: kly kept both in `common.go` to avoid an import cycle and
-  noted there that `Walker` was "rather strongly connected to SNMP atm". They
-  moved in f25364e.*
+  types is ours: kly kept `Node` and `Walker` in `common.go` to avoid an
+  import cycle and noted there that `Walker` was "rather strongly connected
+  to SNMP atm". They moved in f25364e. He kept `Order` in the worker's
+  `package main`.*
 - **R17. Do not abstract against how a dependency really works.** gosmi is
   global, so `smierte` is global (cb2bb1b). When a simpler mechanism makes a
   workaround unnecessary, delete the workaround (f660729). Prefer the plain
@@ -241,6 +242,13 @@ Codes are not reused. Fixed, and gone from the list:
   loaded MIB covers starts at that OID (`Node.WalkFrom`). It started at the
   nearest parent that is known: an order for `.1.3.6.1.4.1.2021.4`, 23 OIDs
   on the test agent, walked `.1.3.6.1.4.1` and returned 1269 (R8).
+- 2026-12-06: half of G7. `Order`, `Mode` and `ResolveM` moved out of
+  `cmd/svipul-snmp` into the package `snmp`, so other programs can import
+  them. Carrying out an order moved with them (`snmp.Engine.Run`): an order
+  goes in and the result comes back as a metric, so the examples in
+  `docs/API.rst` are tests that need no network, broker or Skogul config.
+  The worker keeps the queue and the sending. The order type is the SNMP
+  collector's own; another collector gets its own (R5, R16).
 
 - **G3.** The host lock is per process (`inventory/inventory.go:39`). Two
   workers can poll the same target at once (R6).
@@ -251,11 +259,10 @@ Codes are not reused. Fixed, and gone from the list:
 - **G5.** A `GetElements` order whose elements match nothing fails as "GET for
   0 nodes" and is retried, although nothing is wrong with the device.
 - **G6.** An order without `mode` runs as `Walk`, the slowest mode, because it
-  is the zero value of `Mode` (`cmd/svipul-snmp/main.go:324`) (R8).
-- **G7.** `Order` is defined in `cmd/svipul-snmp`, and SNMP v2c on UDP/161 is
-  hard-coded (`session/session.go:47-50`). A second collector cannot share the
-  order type yet (R5). The transport is fixed to `udp`, so the address family
-  cannot be chosen per order or per worker.
+  is the zero value of `Mode` (`snmp/snmp.go:320`) (R8).
+- **G7.** SNMP v2c on UDP/161 is hard-coded (`session/session.go:47-50`). The
+  transport is fixed to `udp`, so the address family cannot be chosen per
+  order or per worker.
 
 G16 is a bug found on 2026-12-05, while the decoding moved into `smierte`.
 It is older than that move.
