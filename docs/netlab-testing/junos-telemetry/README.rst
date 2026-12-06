@@ -296,14 +296,31 @@ None of this is done; it belongs to junos-telemetry.
    names differ.
 5. SNMP rows carry poll time, not device time as junos-telemetry's D4
    asks. With NTP on the devices this does not matter.
-6. On vJunos, gNMI's unicast counters of a down port are another port's
-   ("Down ports" above). Worth checking on real hardware before anyone
-   charts unicast from gNMI.
+6. The checks under "Check on real hardware" below.
+
+Check on real hardware
+======================
+
+All of the above ran on vJunos. These four results may come from vJunos
+itself, so check them on a real Junos device before netops-monitor shows
+the data. ``compare.sh`` reads ge-0/0/* ports and the lab's database, so
+change those two for a real device.
+
+1. gNMI's unicast counters on down ports. On vJunos a down port reports
+   another port's unicast counts ("Down ports" above). If hardware does
+   the same, a chart of gNMI unicast would show traffic on ports that
+   are down.
+2. Multicast and broadcast. vJunos counts both as unicast, so their
+   columns stayed 0 and are mapped to the CLI by name only.
+3. Errors and discards. Ping does not produce them, so they stayed 0.
+   Mapping discards to ``input-drops`` and ``output-drops`` is a guess.
+4. How old each reader's counters are. vJunos refreshes them every few
+   seconds, and SNMP was up to 6 s of traffic off the CLI. Hardware may
+   refresh at another rate. Read ``snmp stats-cache-lifetime`` there.
 
 Not tested: the database being down while svipul writes, other domains
-(CPU and memory, LLDP, BGP, optics), more than three devices, non-zero
-errors, discards, multicast and broadcast, and lo0 against the CLI
-(``compare.sh`` reads only ge ports).
+(CPU and memory, LLDP, BGP, optics), more than three devices, and lo0
+against the CLI (``compare.sh`` reads only ge ports).
 
 Cleaning up
 ===========
