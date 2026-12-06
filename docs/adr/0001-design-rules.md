@@ -278,7 +278,13 @@ Codes are not reused. Fixed, and gone from the list:
   and the failed send is logged with the target (D12). `make agenttest`
   fails unless `simple-hrSWRunPerMem`, whose empty result Skogul refuses,
   has no FAIL line and a `send failed` line. Not yet seen with a database
-  that is down.
+  that is down. The rest of G5: a `GetElements` order whose elements match
+  nothing failed as "GET for 0 nodes" and was requeued, although nothing
+  is wrong with the device (T5 in `docs/netlab-testing/README.rst` shows
+  that on Junos). Now the order is acked, the log names the target and
+  the elements, and nothing is sent. `make agenttest` fails unless
+  `software-installed`, whose table is empty on Alpine, has no FAIL line
+  and a `no element matches` line. Not yet seen on the lab.
 
 - **G3.** The host lock is per process (`inventory/inventory.go:39`). Two
   workers can poll the same target at once (R6). D9: one worker per queue
@@ -287,8 +293,6 @@ Codes are not reused. Fixed, and gone from the list:
   is dropped after one retry; both are only logged. kly lists better error
   reporting as future work (`docs/API.rst`). By R3 a failure report leaves
   through Skogul like any other result.
-- **G5.** A `GetElements` order whose elements match nothing fails as "GET for
-  0 nodes" and is retried, although nothing is wrong with the device.
 - **G7.** SNMP v2c on UDP/161 is hard-coded (`session/session.go:47-50`). The
   transport is fixed to `udp`, so the address family cannot be chosen per
   order or per worker. On the netlab lab (2026-12-06, T13 in

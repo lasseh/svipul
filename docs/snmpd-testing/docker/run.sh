@@ -67,6 +67,15 @@ if grep ' FAIL ' "$log" || ! grep 'send failed' "$log" | sed 's/^/simple-hrSWRun
 	exit 1
 fi
 
+# software-installed looks for a package in a table that is empty on
+# Alpine. Nothing is wrong with the agent, so the order is OK, and the log
+# says that nothing matched.
+log=$out/software-installed.log
+if grep ' FAIL ' "$log" || ! grep 'no element matches' "$log" | sed 's/^/software-installed: /' | grep .; then
+	echo "software-installed: want no FAIL line and a 'no element matches' line" >&2
+	exit 1
+fi
+
 # An order without a mode is dropped where it is decoded: the log says so,
 # and no listener runs it.
 docker compose exec -T worker /svipul/svipul-addjob -broker "$broker" docs/snmpd-testing/docker/no-mode.json 2>/dev/null

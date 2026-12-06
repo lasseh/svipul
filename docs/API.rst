@@ -432,7 +432,9 @@ example, only a single device matched.
 Each element is a regular expression and is not anchored: ``e`` matches
 every name with an e in it, ``^e`` only those that start with one. An
 order with an element that is not a valid regular expression fails, and
-so does a GetElements order with no elements at all.
+so does a GetElements order with no elements at all. An order whose
+elements match no name on the device does not fail: the worker logs that
+nothing matched and sends no result.
 
 An other example, using ``hrSWInstalledTable``::
 

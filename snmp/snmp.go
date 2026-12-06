@@ -78,7 +78,8 @@ func (e *Engine) connect(target, community string) (Session, error) {
 // Run starts an SNMP session for a target and collects the specified oids.
 // If the order has a key or elements, it uses an omap, building it on
 // demand. The result is handed back, not sent anywhere. BuildMap and
-// ClearMap have no result: for them the metric is nil.
+// ClearMap have no result: for them the metric is nil. So it is for a
+// GetElements order whose elements match nothing.
 //
 // TODO: This needs to be split up and possibly refactored. It's a bit of a
 // beast.
@@ -166,6 +167,12 @@ func (e *Engine) Run(o Order) (*skogul.Metric, error) { //nolint:gocritic // hug
 		idxs, err = t.OMap.Indexes(o.Elements)
 		if err != nil {
 			return nil, err
+		}
+		// Nothing is wrong with the device: the map was read and the names
+		// are not there. Failing the order would only ask it again (G5).
+		if len(idxs) == 0 {
+			svipul.Logf("%s: no element matches %q", o.Target, o.Elements)
+			return nil, nil
 		}
 		nym := make([]smierte.Node, 0, len(m)*len(idxs))
 		for _, oid := range m {

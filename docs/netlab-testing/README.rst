@@ -237,9 +237,11 @@ T4 The interface map
 	``netlab config <file> --limit netops-router-1`` applies each one.
 
 T5 Elements that match nothing
-	``"elements": ["^nosuch-"]``. Today this fails as "GET for 0 nodes" and
-	is requeued (G5). Passes when the run shows that on Junos, or the fixed
-	behaviour once G5 is fixed. Order ``elements-nomatch``.
+	``"elements": ["^nosuch-"]``. When this was run it failed as "GET for 0
+	nodes" and was requeued (G5). Passes when the run shows that on Junos,
+	or the fixed behaviour once G5 is fixed. Order ``elements-nomatch``.
+	G5 is fixed since: the order is acked and logged. That has not run on
+	Junos.
 
 T6 A key other than ifName
 	bgpPeerState, bgpPeerFsmEstablishedTime and bgpPeerInUpdates with

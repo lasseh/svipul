@@ -24,9 +24,11 @@
 package snmp_test
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	"log"
 	"os"
 	"reflect"
 	"strings"
@@ -302,6 +304,33 @@ func TestRunFails(t *testing.T) {
 				t.Errorf("%d sessions opened, %d finalized", a.sessions, a.closed)
 			}
 		})
+	}
+}
+
+// Elements that match nothing are not a failed order: the map was read and
+// the names are not there. A failed order is requeued, and that asks the
+// device again for nothing (G5).
+func TestElementsMatchNothing(t *testing.T) {
+	var logged bytes.Buffer
+	was := log.Writer()
+	log.SetOutput(&logged)
+	t.Cleanup(func() { log.SetOutput(was) })
+
+	gets := 0
+	a := &fakeAgent{vars: agentVars, inGet: func() { gets++ }}
+	m, err := run(t, &snmp.Engine{Connect: a.connect},
+		`{"target": "vm-lol2", "mode": "GetElements", "oids": ["ifType"], "elements": ["^et-"]}`)
+	if err != nil {
+		t.Errorf("the order failed: %v", err)
+	}
+	if m != nil {
+		t.Errorf("got a result although nothing matched: %v", m)
+	}
+	if gets != 0 {
+		t.Errorf("%d GETs sent, want none", gets)
+	}
+	if got := logged.String(); !strings.Contains(got, "vm-lol2") || !strings.Contains(got, "no element matches") {
+		t.Errorf("log is %q, want the target and that no element matches", got)
 	}
 }
 

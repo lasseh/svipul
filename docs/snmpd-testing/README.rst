@@ -43,9 +43,11 @@ every order in ``docs/examples/orders/vm`` and prints an OK or FAIL line
 for each run. What the worker wrote ends up in ``agenttest/out``:
 ``<order>.out`` is the Skogul output and ``<order>.log`` is the log.
 
-One order fails against this agent, after the one requeue:
+No order fails against this agent.
+
 ``software-installed`` looks for a package in a table that is empty on
-Alpine.
+Alpine. Nothing is wrong with the agent, so the order is OK, and the log
+says ``no element matches``. The run fails if it is not so.
 
 ``simple-hrSWRunPerMem`` asks for a process id the container does not
 have. The agent answers, the result is empty, and Skogul refuses to send
