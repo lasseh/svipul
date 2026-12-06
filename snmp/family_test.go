@@ -36,20 +36,25 @@ import (
 	"github.com/gosnmp/gosnmp"
 	"github.com/lasseh/svipul"
 
+	"github.com/lasseh/svipul/session"
 	"github.com/lasseh/svipul/smierte"
 	"github.com/lasseh/svipul/snmp"
 )
 
 // dual stands in for the resolver and for a device with an address in each
-// family. The device answers over IPv4, and over IPv6 unless deaf6 is set.
+// family. The device answers over IPv4, and over IPv6 unless err6 is set.
 type dual struct {
 	addrs        []netip.Addr // what the name resolves to
-	deaf6        bool
-	unreachable6 bool // no session can be opened over IPv6
+	err6         error        // what a request over IPv6 fails with, if set
+	unreachable6 bool         // no session can be opened over IPv6
 	lookups      int
 	dials        []string // what was connected to and how, in order
+	opened       int
 	finalized    int
 }
+
+// errSilent is what a session gives when nothing answers.
+var errSilent = fmt.Errorf("request timeout: %w", session.ErrNoAnswer)
 
 // IPv4 comes first here: the worker has to pick IPv6 whatever the order.
 func bothFamilies() *dual {
@@ -67,11 +72,15 @@ func (d *dual) connect(target, _ string, once bool) (snmp.Session, error) {
 		how = "once"
 	}
 	d.dials = append(d.dials, target+" "+how)
-	if d.unreachable6 && strings.Contains(target, ":") {
-		d.finalized++ // nothing to finalize
-		return nil, errors.New("network is unreachable")
+	var err error
+	if strings.Contains(target, ":") {
+		if d.unreachable6 {
+			return nil, errors.New("network is unreachable")
+		}
+		err = d.err6
 	}
-	return &dualSession{d: d, deaf: d.deaf6 && strings.Contains(target, ":")}, nil
+	d.opened++
+	return &dualSession{d: d, err: err}, nil
 }
 
 func (d *dual) engine() *snmp.Engine {
@@ -87,15 +96,15 @@ func (d *dual) wantDials(t *testing.T, want ...string) {
 }
 
 type dualSession struct {
-	d    *dual
-	deaf bool
+	d   *dual
+	err error // what every request fails with, if set
 }
 
 func (s *dualSession) Finalize() { s.d.finalized++ }
 
 func (s *dualSession) Get(_ []smierte.Node, cb func(gosnmp.SnmpPDU) error) error {
-	if s.deaf {
-		return errors.New("request timeout")
+	if s.err != nil {
+		return s.err
 	}
 	return cb(gosnmp.SnmpPDU{Name: ".1.3.6.1.2.1.1.5.0", Value: []byte("sw1")})
 }
@@ -138,14 +147,14 @@ func TestIPv4WhenIPv6IsSilent(t *testing.T) {
 	for name, order := range orders {
 		t.Run(name, func(t *testing.T) {
 			d := bothFamilies()
-			d.deaf6 = true
+			d.err6 = errSilent
 			e := d.engine()
 			answered(t, e, order)
 			d.wantDials(t, "2001:db8::1 once", "192.0.2.1 retry")
 			answered(t, e, order)
 			d.wantDials(t, "2001:db8::1 once", "192.0.2.1 retry", "192.0.2.1 retry")
-			if d.finalized != len(d.dials) {
-				t.Errorf("%d sessions opened, %d finalized", len(d.dials), d.finalized)
+			if d.finalized != d.opened {
+				t.Errorf("%d sessions opened, %d finalized", d.opened, d.finalized)
 			}
 		})
 	}
@@ -169,7 +178,7 @@ func TestIPv6AgainAfter(t *testing.T) {
 	for name, f := range forget {
 		t.Run(name, func(t *testing.T) {
 			d := bothFamilies()
-			d.deaf6 = true
+			d.err6 = errSilent
 			e := d.engine()
 			answered(t, e, getSysName)
 			f(t, e)
@@ -248,9 +257,24 @@ func TestLogSaysWhichFamily(t *testing.T) {
 	e := d.engine()
 	answered(t, e, getSysName)
 	said("sw1: over IPv6 (2001:db8::1)")
-	d.deaf6 = true
+	d.err6 = errSilent
 	answered(t, e, getSysName)
 	said("sw1: no answer over IPv6 (2001:db8::1), using IPv4 (192.0.2.1)")
 	answered(t, e, getSysName)
 	said("sw1: over IPv4 (192.0.2.1)")
+}
+
+// An agent that answers with an error has answered. The order fails as it
+// would over IPv4, the device is not asked a second time, and the next
+// order tries IPv6 again (D10).
+func TestErrorAnswerIsAnAnswer(t *testing.T) {
+	d := bothFamilies()
+	d.err6 = errors.New("response error: genErr")
+	e := d.engine()
+	for range 2 {
+		if _, err := run(t, e, getSysName); err == nil || !strings.Contains(err.Error(), "genErr") {
+			t.Errorf("error is %v, want the agent's", err)
+		}
+	}
+	d.wantDials(t, "2001:db8::1 once", "2001:db8::1 once")
 }

@@ -259,45 +259,56 @@ Codes are not reused. Fixed, and gone from the list:
   goes in and the result comes back as a metric, so the examples in
   `docs/API.rst` are tests that need no network, broker or Skogul config.
   The worker keeps the queue and the sending. The order type is the SNMP
-  collector's own; another collector gets its own (R5, R16). G19: an OCTET
-  STRING with no DISPLAY-HINT is sent as text only if it reads as text:
-  valid UTF-8, every character printable or white space. net-snmp makes
-  that test per byte and ASCII only, so snmpwalk shows non-ASCII text as
-  Hex-STRING where svipul keeps it. Anything else is hex, the form gosmi
+  collector's own; another collector gets its own (R5, R16).
+
+  G19: an OCTET STRING with no DISPLAY-HINT is sent as text only if it reads
+  as text: valid UTF-8, every character printable or white space. net-snmp
+  makes that test per byte and ASCII only, so snmpwalk shows non-ASCII text
+  as Hex-STRING where svipul keeps it. Anything else is hex, the form gosmi
   gives without a hint (`2C 6B F5 DA 22 C0`). `lldpRemChassisId` from Junos
   arrived as `,k` and U+FFFD before. A MAC address of six printable bytes
   still reads as text. Only the subtype column tells, and reading it is
-  interpretation (R13). G6: an order without `mode` ran as a walk, because
-  `Walk` was the zero value of `Mode`. Now it does not decode, so the queue
-  drops it like bad JSON (D7), and `Run` refuses a Go caller's order
-  without a mode before it asks for a session. `make agenttest` posts such
-  an order (`no-mode`) and fails unless the worker logs which target it
-  was for and runs nothing. Not yet seen on the lab. G21: a result that
-  could not be sent failed its order, so the order was requeued and the
-  device polled a second time although it had answered. Read in the code
-  when the output for production was decided (D8). Now the order is acked
-  and the failed send is logged with the target (D12). `make agenttest`
-  fails unless `simple-hrSWRunPerMem`, whose empty result Skogul refuses,
-  has no FAIL line and a `send failed` line. Not yet seen with a database
-  that is down. The rest of G5: a `GetElements` order whose elements match
-  nothing failed as "GET for 0 nodes" and was requeued, although nothing
-  is wrong with the device (T5 in `docs/netlab-testing/README.rst` shows
-  that on Junos). Now the order is acked, the log names the target and
-  the elements, and nothing is sent. `make agenttest` fails unless
-  `software-installed`, whose table is empty on Alpine, has no FAIL line
-  and a `no element matches` line. Not yet seen on the lab. The address
-  family in G7: the session was opened on the target's name, so Go's
-  resolver chose, and on the netlab lab a name with both addresses was
+  interpretation (R13).
+
+  G6: an order without `mode` ran as a walk, because `Walk` was the zero
+  value of `Mode`. Now it does not decode, so the queue drops it like bad
+  JSON (D7), and `Run` refuses a Go caller's order without a mode before it
+  asks for a session. `make agenttest` posts such an order (`no-mode`) and
+  fails unless the worker logs which target it was for and runs nothing. Not
+  yet seen on the lab.
+
+  G21: a result that could not be sent failed its order, so the order was
+  requeued and the device polled a second time although it had answered.
+  Read in the code when the output for production was decided (D8). Now the
+  order is acked and the failed send is logged with the target (D12). `make
+  agenttest` fails unless `simple-hrSWRunPerMem`, whose empty result Skogul
+  refuses, has no FAIL line and a `send failed` line. Not yet seen with a
+  database that is down.
+
+  The rest of G5: a `GetElements` order whose elements match nothing failed
+  as "GET for 0 nodes" and was requeued, although nothing is wrong with the
+  device (T5 in `docs/netlab-testing/README.rst` shows that on Junos). Now
+  the order is acked, the log names the target and the elements, and nothing
+  is sent. `make agenttest` fails unless `software-installed`, whose table
+  is empty on Alpine, has no FAIL line and a `no element matches` line. Not
+  yet seen on the lab.
+
+  The address family in G7: the session was opened on the target's name, so
+  Go's resolver chose, and on the netlab lab a name with both addresses was
   polled over IPv4 (T13 in `docs/netlab-testing/README.rst`). Now a name
-  with both families is asked over IPv6 first, once, with a timeout of
-  3 s. If nothing answers, the same order runs over IPv4, and the target
-  goes straight to IPv4 until `MaxMapAge` has passed or a `ClearMap` for
-  it (D10). A device that is down is remembered the same way, so it is
-  polled over IPv4 for up to that long after it is back.
-  `IPv6First=false` in `snmp.toml` gives the old behaviour. A name with
-  one family is looked up twice per order now, before it was once. The
-  tests fake the resolver and the device (`snmp/family_test.go`); no
-  device has been asked this way yet.
+  with both families is asked over IPv6 first, with one try of 3 s. If that
+  gets nothing back, the same order runs over IPv4, and the target goes
+  straight to IPv4 until `MaxMapAge` has passed or a `ClearMap` for it
+  (D10). An agent that answers with an error has answered, and stays on
+  IPv6. A device that is down is remembered like one that is silent over
+  IPv6 only, so it is polled over IPv4 for up to that long after it is back.
+  What it costs (R8): the first order for a target that is down takes about
+  12 s, 3 s over IPv6 and then the 9 s it took before; while the target is
+  remembered it is 9 s again. A name with one family is looked up twice per
+  order now, before it was once, each lookup with a limit of 3 s.
+  `IPv6First=false` in `snmp.toml` gives the old behaviour. The tests fake
+  the resolver and the device (`snmp/family_test.go`); no device has been
+  asked this way yet.
 
 - **G3.** The host lock is per process (`inventory/inventory.go:39`). Two
   workers can poll the same target at once (R6). D9: one worker per queue

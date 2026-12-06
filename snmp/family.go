@@ -25,6 +25,7 @@ package snmp
 
 import (
 	"context"
+	"errors"
 	"net"
 	"net/netip"
 	"time"
@@ -32,8 +33,13 @@ import (
 	"github.com/gosnmp/gosnmp"
 	"github.com/lasseh/svipul"
 
+	"github.com/lasseh/svipul/session"
 	"github.com/lasseh/svipul/smierte"
 )
+
+// lookupTimeout bounds the lookup of a target name. It is done inside the
+// host lock, and the dial that did it before had this limit.
+const lookupTimeout = 3 * time.Second
 
 // open gives the session an order is carried out over. A target that is a
 // name with both address families is asked over IPv6 first, and over IPv4
@@ -89,48 +95,39 @@ func (e *Engine) forgetSilent6(target string) {
 }
 
 // v6first is the session of an order for a target with both address
-// families. It starts over IPv6. If its first request gets no answer, it
-// moves to IPv4 and sends that request again there.
+// families. It starts over IPv6. If a request gets nothing back before
+// anything has answered there, it moves to IPv4 and sends that request
+// again.
 type v6first struct {
 	Session                         // the one in use
-	over4   func() (Session, error) // opens the IPv4 one; nil once a request is through
+	over4   func() (Session, error) // opens the IPv4 one; nil once it is in use
 }
 
-// request is a Get or a BulkWalk, to be sent over a session.
-type request func(over Session, cb func(gosnmp.SnmpPDU) error) error
-
 func (s *v6first) Get(nodes []smierte.Node, cb func(gosnmp.SnmpPDU) error) error {
-	return s.send(cb, func(over Session, cb func(gosnmp.SnmpPDU) error) error { return over.Get(nodes, cb) })
+	return s.send(func(over Session) error { return over.Get(nodes, cb) })
 }
 
 func (s *v6first) BulkWalk(nodes []smierte.Node, cb func(gosnmp.SnmpPDU) error) error {
-	return s.send(cb, func(over Session, cb func(gosnmp.SnmpPDU) error) error { return over.BulkWalk(nodes, cb) })
+	return s.send(func(over Session) error { return over.BulkWalk(nodes, cb) })
 }
 
-// send sends a request. The first one counts as unanswered when it fails
-// before it has given cb a value. An agent that answers with an error ends
-// up there too; it gives the same error over IPv4.
-func (s *v6first) send(cb func(gosnmp.SnmpPDU) error, req request) error {
-	if s.over4 == nil {
-		return req(s.Session, cb)
-	}
-	over4 := s.over4
-	s.over4 = nil
-	got := false
-	err := req(s.Session, func(pdu gosnmp.SnmpPDU) error {
-		got = true
-		return cb(pdu)
-	})
-	if err == nil || got {
+// send sends a request, a Get or a BulkWalk. session.ErrNoAnswer is what
+// says that nothing has answered over IPv6, so no value has reached the
+// request's callback either. An agent that answers with an error has
+// answered: that error is the order's.
+func (s *v6first) send(req func(over Session) error) error {
+	err := req(s.Session)
+	if s.over4 == nil || !errors.Is(err, session.ErrNoAnswer) {
 		return err
 	}
-	v4, err := over4()
+	v4, err := s.over4()
+	s.over4 = nil
 	if err != nil {
 		return err
 	}
 	s.Finalize() // the IPv6 one
 	s.Session = v4
-	return req(v4, cb)
+	return req(v4)
 }
 
 // families gives the first address of each family a target name has, and
@@ -145,7 +142,9 @@ func (e *Engine) families(target string) (v6, v4 netip.Addr, both bool) {
 	resolve := e.Resolve
 	if resolve == nil {
 		resolve = func(name string) ([]netip.Addr, error) {
-			return net.DefaultResolver.LookupNetIP(context.Background(), "ip", name)
+			ctx, cancel := context.WithTimeout(context.Background(), lookupTimeout)
+			defer cancel()
+			return net.DefaultResolver.LookupNetIP(ctx, "ip", name)
 		}
 	}
 	// A name that does not resolve is the dialer's to complain about.

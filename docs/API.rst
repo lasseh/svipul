@@ -104,11 +104,13 @@ Target, Oids and Community is considered sufficiently explained above.
 
 A target is a name or an address. A name that has both an IPv6 and an IPv4
 address is asked over IPv6 first, once, with a timeout of 3 seconds. If
-nothing answers, the same request is carried out over IPv4, and the worker
-goes straight to IPv4 for that target for as long as maps are cached, or
-until a ClearMap for it. To choose the address family yourself, use the
-address as the target. With ``IPv6First=false`` in the worker's
-configuration the system's resolver chooses, as it did before.
+nothing comes back, the same request is carried out over IPv4, and the
+worker goes straight to IPv4 for that target for the time ``MaxMapAge``
+sets, an hour by default, or until a ClearMap for it. An answer that is an
+error is an answer: the request fails and is not sent again over IPv4. To
+choose the address family yourself, use the address as the target. With
+``IPv6First=false`` in the worker's configuration the system's resolver
+chooses, as it did before.
 
 ID is reflected back into the metadata of the result and has no other
 function than to allow a caller to identify the result of its request.
