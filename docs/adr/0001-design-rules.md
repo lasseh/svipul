@@ -268,7 +268,8 @@ Codes are not reused. Fixed, and gone from the list:
   interpretation (R13).
 
 - **G3.** The host lock is per process (`inventory/inventory.go:39`). Two
-  workers can poll the same target at once (R6).
+  workers can poll the same target at once (R6). D9: one worker per queue
+  until that changes.
 - **G4.** Issuers get no error report. Bad JSON is rejected and a failed order
   is dropped after one retry; both are only logged. kly lists better error
   reporting as future work (`docs/API.rst`). By R3 a failure report leaves
@@ -283,7 +284,8 @@ Codes are not reused. Fixed, and gone from the list:
   order or per worker. On the netlab lab (2026-12-06, T13 in
   `docs/netlab-testing/README.rst`) a name with both addresses was polled
   over IPv4: the static binary uses Go's own resolver, which puts IPv4 ahead
-  of ULA IPv6 (RFC 6724). An IPv6 literal works.
+  of ULA IPv6 (RFC 6724). An IPv6 literal works. D10 decides the address
+  family, D11 the version.
 
 G16 is a bug found on 2026-12-05, while the decoding moved into `smierte`.
 It is older than that move.
@@ -328,7 +330,8 @@ lists the database being down as not tested.
   (`cmd/svipul-snmp/main.go`, `Collector.Run`), and a failed order is
   requeued. So the device is polled a second time although it answered,
   and the listener sleeps 1–10 s first (R7). With the `sql` sender that is
-  every order while the database is down.
+  every order while the database is down. D12 decides what it does
+  instead.
 
 ## Decisions
 
@@ -370,3 +373,24 @@ in `GLOSSARY.md` since the same day.
   The output config is `docs/examples/output-junos-telemetry/`. It has
   not run, and junos-telemetry needs the changes listed under "Before
   production" there first.
+- **D9 (answers G3, for now).** One worker per queue. Capacity comes from
+  `Workers`, the number of listeners in it. More workers are still how R1
+  means capacity to grow, and that waits for a lock all workers share
+  (R6). No such lock is planned yet.
+- **D10 (answers the address half of G7).** A target name with both
+  address families is polled over IPv6 first. If the first request gets no
+  answer, the same order runs over IPv4, and the worker remembers that for
+  the target as long as it keeps a map (`MaxMapAge`, an hour). Only an
+  answer shows that a device can be reached over UDP. This is one setting
+  in `snmp.toml`, on by default (R19). There is no order field: an issuer
+  that wants one family for a device sends the address as the target. Not
+  built yet.
+- **D11.** SNMP v2c is the only version. No device needs SNMPv3, so that
+  half of G7 stays a gap and nothing is built for it (D4).
+- **D12 (answers G21).** A result that cannot be sent does not fail its
+  order. The order is acked and the failed send is logged. That sample is
+  lost, and the next order repairs it (R7). Not built yet.
+- **D13.** The tag `dictsplit` adds in the packaged output config is named
+  `ifIndex`, for what it holds. It was `ifName`, beside a field of that
+  name that holds the name (T15 in `docs/netlab-testing/README.rst`). Not
+  changed yet.
