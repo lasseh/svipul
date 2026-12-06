@@ -1,0 +1,5 @@
+{
+	"target": "clab-ml-14-netops-router-1",
+	"mode": "Get",
+	"oids": ["sysName.0", "sysDescr.0", "sysUpTime.0", "sysObjectID.0"]
+}

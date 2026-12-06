@@ -1,0 +1,5 @@
+{
+	"target": "192.168.14.200",
+	"mode": "Get",
+	"oids": ["sysName.0"]
+}

@@ -1,0 +1,6 @@
+{
+	"target": "clab-ml-14-netops-router-1",
+	"mode": "GetElements",
+	"oids": ["ifHighSpeed", "ifType", "ifName", "ifDescr", "ifAlias", "ifOperStatus", "ifAdminStatus", "ifLastChange", "ifPhysAddress", "ifHCInOctets", "ifHCOutOctets", "ifInDiscards", "ifOutDiscards", "ifInErrors", "ifOutErrors", "ifInUnknownProtos", "ifOutQLen" ],
+	"elements": ["^(ge|xe|et)-[0-9]+/[0-9]+/[0-9]+\\.[0-9]+$"]
+}

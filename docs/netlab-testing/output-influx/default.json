@@ -1,0 +1,31 @@
+{
+  "handlers": {
+    "svipul": {
+      "parser": "skogul",
+      "transformers": ["now", "testit"],
+      "sender": "both"
+    }
+  },
+  "senders": {
+    "both": {
+      "type": "dupe",
+      "next": ["influx", "print"]
+    },
+    "influx": {
+      "type": "influx",
+      "url": "http://127.0.0.1:8086/api/v2/write?org=svipul&bucket=svipul",
+      "measurement": "svipul",
+      "token": "svipul-lab-token"
+    },
+    "print": {
+      "type": "print"
+    }
+  },
+  "transformers": {
+    "testit": {
+      "type": "dictsplit",
+      "field": [],
+      "metadataname": "ifName"
+    }
+  }
+}

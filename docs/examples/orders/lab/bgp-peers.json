@@ -1,0 +1,7 @@
+{
+	"target": "clab-ml-14-netops-router-1",
+	"mode": "GetElements",
+	"key": "bgpPeerRemoteAddr",
+	"oids": ["bgpPeerState", "bgpPeerFsmEstablishedTime", "bgpPeerInUpdates"],
+	"elements": [".*"]
+}
