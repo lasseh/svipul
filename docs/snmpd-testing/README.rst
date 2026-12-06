@@ -43,10 +43,14 @@ every order in ``docs/examples/orders/vm`` and prints an OK or FAIL line
 for each run. What the worker wrote ends up in ``agenttest/out``:
 ``<order>.out`` is the Skogul output and ``<order>.log`` is the log.
 
-Two orders fail against this agent, after the one requeue:
+One order fails against this agent, after the one requeue:
+``software-installed`` looks for a package in a table that is empty on
+Alpine.
+
 ``simple-hrSWRunPerMem`` asks for a process id the container does not
-have, and ``software-installed`` looks for a package in a table that is
-empty on Alpine.
+have. The agent answers, the result is empty, and Skogul refuses to send
+an empty result. The order is OK all the same, and the log says ``send
+failed``. The run fails if it is not so.
 
 ``walk-last-column`` walks vacmViewTreeFamilyStatus, the last column this
 snmpd has, so the agent answers the end of that walk with endOfMibView. It

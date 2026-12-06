@@ -58,6 +58,15 @@ if [ "$in" -eq 0 ] || [ "$in" -ne "$all" ]; then
 	exit 1
 fi
 
+# simple-hrSWRunPerMem asks for a process the agent does not have. The
+# result is empty and Skogul refuses to send it. The device answered, so
+# the order is OK all the same, and the log says what was not sent.
+log=$out/simple-hrSWRunPerMem.log
+if grep ' FAIL ' "$log" || ! grep 'send failed' "$log" | sed 's/^/simple-hrSWRunPerMem: /' | grep .; then
+	echo "simple-hrSWRunPerMem: a result that could not be sent failed the order" >&2
+	exit 1
+fi
+
 # An order without a mode is dropped where it is decoded: the log says so,
 # and no listener runs it.
 docker compose exec -T worker /svipul/svipul-addjob -broker "$broker" docs/snmpd-testing/docker/no-mode.json 2>/dev/null

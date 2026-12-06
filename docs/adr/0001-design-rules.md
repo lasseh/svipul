@@ -271,7 +271,14 @@ Codes are not reused. Fixed, and gone from the list:
   drops it like bad JSON (D7), and `Run` refuses a Go caller's order
   without a mode before it asks for a session. `make agenttest` posts such
   an order (`no-mode`) and fails unless the worker logs which target it
-  was for and runs nothing. Not yet seen on the lab.
+  was for and runs nothing. Not yet seen on the lab. G21: a result that
+  could not be sent failed its order, so the order was requeued and the
+  device polled a second time although it had answered. Read in the code
+  when the output for production was decided (D8). Now the order is acked
+  and the failed send is logged with the target (D12). `make agenttest`
+  fails unless `simple-hrSWRunPerMem`, whose empty result Skogul refuses,
+  is OK with one `send failed` line. Not yet seen with a database that is
+  down.
 
 - **G3.** The host lock is per process (`inventory/inventory.go:39`). Two
   workers can poll the same target at once (R6). D9: one worker per queue
@@ -324,17 +331,6 @@ shown it: no order so far keys on such a column.
   is the name a `GetElements` result is filed under, so an order keyed on
   a column of bytes, `lldpRemChassisId` say, would get names that JSON
   turns into U+FFFD (R13).
-
-G21 was read in the code on 2026-12-06, when the output for production was
-decided (D8). No run has shown it: `docs/netlab-testing/junos-telemetry/`
-lists the database being down as not tested.
-
-- **G21.** A result that cannot be sent fails its order
-  (`cmd/svipul-snmp/main.go`, `Collector.Run`), and a failed order is
-  requeued. So the device is polled a second time although it answered,
-  and the listener sleeps 1–10 s first (R7). With the `sql` sender that is
-  every order while the database is down. D12 decides what it does
-  instead.
 
 ## Decisions
 
@@ -393,7 +389,7 @@ in `GLOSSARY.md` since the same day.
   half of G7 stays a gap and nothing is built for it (D4).
 - **D12 (answers G21).** A result that cannot be sent does not fail its
   order. The order is acked and the failed send is logged. That sample is
-  lost, and the next order repairs it (R7). Not built yet.
+  lost, and the next order repairs it (R7).
 - **D13.** The tag `dictsplit` adds in the packaged output config is named
   `ifIndex`, for what it holds. It was `ifName`, beside a field of that
   name that holds the name (T15 in `docs/netlab-testing/README.rst`). Not

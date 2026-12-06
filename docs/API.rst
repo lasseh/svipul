@@ -82,6 +82,11 @@ between 1 and 10 seconds later. There is no guarantee that the request will
 succeed after this. Future version may provide better error reporting, but
 current version do not.
 
+A request has failed when the device gave no usable answer. A result that
+cannot be sent on, because the database is down say, is not a failed
+request: the worker logs it, the result is lost, and the device is not
+asked again.
+
 An order is expressed as a JSON object.
 
 All possible fields in an order are::
