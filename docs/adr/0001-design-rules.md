@@ -161,10 +161,11 @@ replaceable. Anything that needs knowledge of the wider system stays outside it.
 ### State
 
 - **R15. Worker state is a disposable cache.** Everything a worker holds
-  (OMaps, loaded MIBs, host locks) is in memory and can be rebuilt from the
-  device, the MIB files or the next order. Killing a worker loses at most the
-  orders in flight. Nothing is written to disk and no worker depends on
-  another worker's memory. A cache gets an age limit and an explicit clear.
+  (OMaps, loaded MIBs, host locks, which targets gave no answer over IPv6)
+  is in memory and can be rebuilt from the device, the MIB files or the
+  next order. Killing a worker loses at most the orders in flight. Nothing
+  is written to disk and no worker depends on another worker's memory. A
+  cache gets an age limit and an explicit clear.
   *Stated: README ("Stateless worker(s)"); `MaxMapAge`; `ClearMap`.*
 
 ### Code
@@ -284,7 +285,19 @@ Codes are not reused. Fixed, and gone from the list:
   that on Junos). Now the order is acked, the log names the target and
   the elements, and nothing is sent. `make agenttest` fails unless
   `software-installed`, whose table is empty on Alpine, has no FAIL line
-  and a `no element matches` line. Not yet seen on the lab.
+  and a `no element matches` line. Not yet seen on the lab. The address
+  family in G7: the session was opened on the target's name, so Go's
+  resolver chose, and on the netlab lab a name with both addresses was
+  polled over IPv4 (T13 in `docs/netlab-testing/README.rst`). Now a name
+  with both families is asked over IPv6 first, once, with a timeout of
+  3 s. If nothing answers, the same order runs over IPv4, and the target
+  goes straight to IPv4 until `MaxMapAge` has passed or a `ClearMap` for
+  it (D10). A device that is down is remembered the same way, so it is
+  polled over IPv4 for up to that long after it is back.
+  `IPv6First=false` in `snmp.toml` gives the old behaviour. A name with
+  one family is looked up twice per order now, before it was once. The
+  tests fake the resolver and the device (`snmp/family_test.go`); no
+  device has been asked this way yet.
 
 - **G3.** The host lock is per process (`inventory/inventory.go:39`). Two
   workers can poll the same target at once (R6). D9: one worker per queue
@@ -293,13 +306,8 @@ Codes are not reused. Fixed, and gone from the list:
   is dropped after one retry; both are only logged. kly lists better error
   reporting as future work (`docs/API.rst`). By R3 a failure report leaves
   through Skogul like any other result.
-- **G7.** SNMP v2c on UDP/161 is hard-coded (`session/session.go:47-50`). The
-  transport is fixed to `udp`, so the address family cannot be chosen per
-  order or per worker. On the netlab lab (2026-12-06, T13 in
-  `docs/netlab-testing/README.rst`) a name with both addresses was polled
-  over IPv4: the static binary uses Go's own resolver, which puts IPv4 ahead
-  of ULA IPv6 (RFC 6724). An IPv6 literal works. D10 decides the address
-  family, D11 the version.
+- **G7.** SNMP v2c on UDP/161 is hard-coded (`session/session.go`). It
+  stays the only version: no device needs SNMPv3 (D11).
 
 G16 is a bug found on 2026-12-05, while the decoding moved into `smierte`.
 It is older than that move.
@@ -388,7 +396,7 @@ in `GLOSSARY.md` since the same day.
   Only an answer shows that a device can be reached over UDP. This is one
   setting in `snmp.toml`, on by default (R19). There is no order field: an
   issuer that wants one family for a device sends the address as the
-  target. Not built yet.
+  target.
 - **D11.** SNMP v2c is the only version. No device needs SNMPv3, so that
   half of G7 stays a gap and nothing is built for it (D4).
 - **D12 (answers G21).** A result that cannot be sent does not fail its

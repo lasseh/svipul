@@ -26,6 +26,7 @@ package main
 import (
 	"bytes"
 	"log"
+	"net/netip"
 	"strings"
 	"testing"
 
@@ -85,7 +86,8 @@ func TestRunAcksWhenSendFails(t *testing.T) {
 	t.Cleanup(func() { log.SetOutput(was) })
 
 	c := Collector{Skogul: out}
-	c.SNMP.Connect = func(_, _ string) (snmp.Session, error) { return device{}, nil }
+	c.SNMP.Connect = func(_, _ string, _ bool) (snmp.Session, error) { return device{}, nil }
+	c.SNMP.Resolve = func(string) ([]netip.Addr, error) { return nil, nil }
 	err = c.Run(&snmp.Order{Target: "sw1", Mode: snmp.Get, Oids: []string{"sysName.0"}})
 	if err != nil {
 		t.Errorf("Run failed the order: %v", err)

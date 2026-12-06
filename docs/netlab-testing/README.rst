@@ -317,6 +317,8 @@ T13 IPv6 (G7)
 	error. For the name, record which family the request used
 	(``sudo tcpdump -ni nl_mgmt_14 udp port 161``). G7 says the family
 	cannot be chosen; this shows which one is used. Order ``get-system``.
+	Since this was run, a name with both addresses is asked over IPv6
+	first (D10). That has not run on the lab.
 
 T14 Soak
 	``svipul-addjob -sleep 60s`` with one T3 order per node, for two hours,

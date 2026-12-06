@@ -30,7 +30,10 @@ package snmp
 import (
 	"encoding/json"
 	"fmt"
+	"net/netip"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/gosnmp/gosnmp"
 	"github.com/lasseh/svipul"
@@ -54,9 +57,16 @@ type task struct {
 type Engine struct {
 	maps omap.Cache // looked up/built omaps
 
+	mu      sync.Mutex
+	silent6 map[string]time.Time // targets that gave no answer over IPv6, and when
+
 	// Connect opens the session an order is carried out over. Leave it nil
 	// for session.NewSession. The tests put a fake agent here.
-	Connect func(target, community string) (Session, error)
+	Connect func(target, community string, once bool) (Session, error)
+
+	// Resolve gives the addresses of a target that is a name. Leave it nil
+	// for the system's resolver. The tests put a fake one here.
+	Resolve func(name string) ([]netip.Addr, error)
 }
 
 // Session is the SNMP an order is carried out over: one connection to one
@@ -68,11 +78,11 @@ type Session interface {
 	Finalize()
 }
 
-func (e *Engine) connect(target, community string) (Session, error) {
+func (e *Engine) connect(target, community string, once bool) (Session, error) {
 	if e.Connect != nil {
-		return e.Connect(target, community)
+		return e.Connect(target, community, once)
 	}
-	return session.NewSession(target, community)
+	return session.NewSession(target, community, once)
 }
 
 // Run starts an SNMP session for a target and collects the specified oids.
@@ -94,6 +104,7 @@ func (e *Engine) Run(o Order) (*skogul.Metric, error) { //nolint:gocritic // hug
 	defer host.Unlock()
 	if o.Mode == ClearMap {
 		e.maps.Clear(o.Target, o.Key)
+		e.forgetSilent6(o.Target)
 		return nil, nil
 	}
 	// Without this the order would end as a GET for 0 nodes. It also
@@ -110,7 +121,7 @@ func (e *Engine) Run(o Order) (*skogul.Metric, error) { //nolint:gocritic // hug
 	if o.Community != "" {
 		community = o.Community
 	}
-	sess, err := e.connect(o.Target, community)
+	sess, err := e.open(o.Target, community)
 	if err != nil {
 		return nil, fmt.Errorf("session creation failed: %w", err)
 	}

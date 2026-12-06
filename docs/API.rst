@@ -102,6 +102,14 @@ All possible fields in an order are::
 
 Target, Oids and Community is considered sufficiently explained above.
 
+A target is a name or an address. A name that has both an IPv6 and an IPv4
+address is asked over IPv6 first, once, with a timeout of 3 seconds. If
+nothing answers, the same request is carried out over IPv4, and the worker
+goes straight to IPv4 for that target for as long as maps are cached, or
+until a ClearMap for it. To choose the address family yourself, use the
+address as the target. With ``IPv6First=false`` in the worker's
+configuration the system's resolver chooses, as it did before.
+
 ID is reflected back into the metadata of the result and has no other
 function than to allow a caller to identify the result of its request.
 
@@ -528,6 +536,8 @@ Parameters used: `Target`, `Community`, `Key`
 
 Explicitly clears the map cache for a target/key combination. The opposite
 of what BuildMap does. Without a key, every map of the target is cleared.
+With or without a key, the worker also forgets that the target gave no
+answer over IPv6, and tries IPv6 first again.
 
 Example::
 

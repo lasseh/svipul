@@ -42,16 +42,22 @@ type Session struct {
 	Community string
 }
 
-func (s *Session) init() error {
+// retries is how many times a request is sent again when nothing answers.
+const retries = 1
+
+func (s *Session) init(once bool) error {
 	gs := gosnmp.GoSNMP{
 		Port:               161,
 		Transport:          "udp",
 		Community:          s.Community,
 		Version:            gosnmp.Version2c,
 		Timeout:            time.Duration(3) * time.Second,
-		Retries:            1,
+		Retries:            retries,
 		ExponentialTimeout: true,
 		MaxOids:            gosnmp.MaxOids,
+	}
+	if once {
+		gs.Retries = 0
 	}
 	gs.Target = s.Target
 	err := gs.Connect()
@@ -106,6 +112,7 @@ func (s *Session) get(oids []string, cb func(pdu gosnmp.SnmpPDU) error) error {
 	if err != nil {
 		return fmt.Errorf("Get failed: %w", err)
 	}
+	s.S.Retries = retries // something answered: see NewSession
 	if result.Error != gosnmp.NoError {
 		return fmt.Errorf("response error: %s", result.Error)
 	}
@@ -158,6 +165,7 @@ func (s *Session) BulkWalk(nodes []smierte.Node, cb func(pdu gosnmp.SnmpPDU) err
 		if err != nil {
 			return fmt.Errorf("GetBulk failed after %d iterations: %w", iterations, err)
 		}
+		s.S.Retries = retries // something answered: see NewSession
 		oids = make([]string, 0, 5)
 		if result.Error != gosnmp.NoError {
 			return fmt.Errorf("response error: %s", result.Error)
@@ -196,12 +204,15 @@ func (s *Session) BulkWalk(nodes []smierte.Node, cb func(pdu gosnmp.SnmpPDU) err
 	return nil
 }
 
-// NewSession connects to target with the given community.
-func NewSession(target, community string) (*Session, error) {
+// NewSession connects to target with the given community. With once, a
+// request that gets no answer is not sent again, until something has
+// answered: from then on the session retries like any other. That is for
+// a target that may not be reachable this way at all (D10).
+func NewSession(target, community string, once bool) (*Session, error) {
 	var s Session
 	s.Target = target
 	s.Community = community
-	err := s.init()
+	err := s.init(once)
 	if err != nil {
 		return nil, err
 	}
