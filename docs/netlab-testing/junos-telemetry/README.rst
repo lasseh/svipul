@@ -49,6 +49,14 @@ The files
     the 64-bit octet and packet counters, errors and discards, for
     ``ge|xe|et-x/y/z`` and ``lo0``.
 
+``load.sh``
+    Starts a bounded rapid ping between two nodes, in tmux.
+
+``compare.sh``
+    Reads ports from the CLI, posts one order, reads the CLI again, and
+    prints each SQL value beside the CLI field it maps to, for SNMP and
+    gNMI. See "Under load" below.
+
 What the function writes, beside what gNMI writes for the same interface:
 
 ``interface_counters``
@@ -138,10 +146,8 @@ V3, the same counters.
     r1-snmp       7.320         7.380         639.9
     ============  ============  ============  =============
 
-    On ge-0/0/2 to 11, which are down, gNMI sends ge-0/0/1's unicast
-    counters (21463 to 21483) and SNMP sends 0. The device shows both:
-    ``show interfaces ge-0/0/5 extensive`` gives 0 output packets and
-    "Unicast packets 21484 88972". That is vJunos, not svipul.
+    On down ports, gNMI's unicast is another port's, and SNMP's is 0;
+    see "Down ports" below.
 
 V4, the API serves them alike.
     The device list shows sw1, r1-snmp and r2-snmp as ``up`` with a
@@ -157,6 +163,120 @@ V5, the mode gate.
     An order for 192.168.16.101, which the output maps to ``r1`` (mode
     ``gnmi``), was OK and wrote nothing: zero rows tagged ``sensor:
     snmp`` on r1.
+
+Under load, against the device
+==============================
+
+The checks above hold SNMP up against gNMI. These hold both up against
+the device's own counters, ``show interfaces ge-0/0/* extensive |
+display json``, read just before and just after svipul polls. The load
+is ``load.sh``: Junos rapid pings over r1–r2 and r1–sw1, each bounded by
+a count. Run on 2026-12-06, 17:20 to 17:45 UTC.
+
+Which CLI field is which column.
+    On quiet up ports, where the two CLI reads were equal, the octets
+    were equal to exactly one CLI field each, in SNMP and gNMI alike.
+    Unicast matched the MAC section (``input-unicasts`` and
+    ``input-packets`` alike; output also ``traffic-statistics``). The
+    other columns were 0, as were dozens of CLI fields, so they are
+    mapped by name only. That is the mapping ``compare.sh`` uses:
+
+    =========================  ============================================
+    SQL column                 CLI field
+    =========================  ============================================
+    ``in_octets``              ``traffic-statistics/input-bytes``
+    ``in_unicast_pkts``        ``ethernet-mac-statistics/input-unicasts``
+    multicast, broadcast       ``ethernet-mac-statistics``, by name
+    ``in_errors``              ``input-error-list/input-errors``, by name
+    ``in_discards``            ``input-error-list/input-drops``, by name
+    =========================  ============================================
+
+    The ``out_`` columns likewise.
+
+Down ports.
+    On every down port of all three devices, Junos's MAC statistics carry
+    the unicast counts of an up port (r1: ge-0/0/1's; r2 and sw1:
+    ge-0/0/0's), while its traffic statistics and MAC ``input-packets``
+    read 0. SNMP gives 0. gNMI follows ``input-unicasts``, so it reports
+    unicast traffic, and under load a unicast rate, on ports that are
+    down. Seen on 23.4 and 26.2, router
+    and switch. Whether real hardware does the same is not known.
+
+A known number of packets.
+    30000 pings of 1000 bytes from sw1 to r1, all answered, on a link
+    that was otherwise quiet. Change in each counter across the burst:
+
+    ===========================  ==========  ==========  ==========
+    Counter                      CLI         SNMP        gNMI
+    ===========================  ==========  ==========  ==========
+    sw1 ge-0/0/0 out unicast     30005       30005       \-
+    sw1 ge-0/0/0 out octets      31261426    31261426    \-
+    r1 ge-0/0/1 in unicast       30005       30005       30006
+    r1 ge-0/0/1 in octets        30841426    30841426    30841426
+    r1 ge-0/0/1 out unicast      30021       30020       30019
+    r1 ge-0/0/1 out octets       30843017    30843017    30842674
+    ===========================  ==========  ==========  ==========
+
+    The 5 to 21 packets beyond 30000 are background traffic such as
+    LLDP. The gNMI column differs by its older samples. r1 counts 1028 bytes for a
+    1000-byte ping both ways, the IP packet; sw1 counts 1042 on output,
+    with the Ethernet header, and 1028 on input. SNMP and gNMI give what
+    the device counts, so the two ends of one link differ by 1.4% in
+    bytes.
+
+Every poll under load.
+    Three streams for ten minutes: 64 bytes r2 to r1 (980 packets/s),
+    and 1400 and 200 bytes between sw1 and r1 (1280 packets/s, 8.5 Mb/s
+    each way). ``compare.sh`` posted every order: 36 polls, all OK, 564
+    values. Against the CLI reads around each poll:
+
+    - Octets, 94 values: 80 equal to the CLI or between its two reads, 14
+      behind it by up to 6.1 s of traffic. None ahead.
+    - Unicast, 94 values: 17 equal or between, 68 ahead of the CLI's MAC
+      count by up to 5.4 s of traffic, 9 behind by up to 3.9 s.
+    - Multicast, broadcast, errors and discards, 376 values: all equal.
+
+    vJunos updates its counters every few seconds, and the CLI's traffic
+    statistics, its MAC statistics and the SNMP agent each see a copy of
+    a different age. A direct ``snmpget`` between two equal CLI reads
+    came back 3–4 s of traffic behind them. Junos's ``snmp
+    stats-cache-lifetime`` may be what sets the agent's part; not
+    checked.
+
+    Rates over the same six minutes (polls 3 to 9), CLI and SNMP from the
+    values around and in those polls, gNMI from its rows with the clock
+    offset taken out:
+
+    ==========================  ==========  ==========  ==========
+    Rate                        CLI         SNMP        gNMI
+    ==========================  ==========  ==========  ==========
+    r1 ge-0/0/0 in, b/s         724909      724909      723787
+    r1 ge-0/0/1 in, b/s         8517578     8517578     8503429
+    r1 ge-0/0/1 in, unicast/s   1275        1282        1284
+    r2 ge-0/0/0 in, b/s         724971      725050      727064
+    r2 ge-0/0/0 out, b/s        833756      833794      833649
+    sw1 ge-0/0/0 in, b/s        8477762     8477762     \-
+    ==========================  ==========  ==========  ==========
+
+State of every port.
+    All 36 ge ports of the three devices, quiet: SNMP's oper-status,
+    speed and description equal the CLI's on every one.
+
+The rows themselves.
+    949 SNMP counter rows from 73 polls: no counter ever went down, no
+    NULL in any of the twelve columns the function fills, 13 rows on
+    every poll, and one oper-status and one high-speed row each.
+
+Multicast and broadcast cannot be checked on vJunos.
+    100 pings each to 10.1.0.7, the /30's broadcast address, and to
+    224.0.0.1 were answered, and counted as unicast by the device. Its
+    multicast and broadcast counters stay 0, and so do SNMP's.
+
+Errors and discards were never non-zero: ping does not make them.
+
+One lesson for ``load.sh``: a Junos ping outlives an ssh client killed
+without a terminal. The first run's client was stopped at about 17:10;
+its ping was still running on r1 at 17:16, and gone by 17:26.
 
 Before production
 =================
@@ -176,9 +296,14 @@ None of this is done; it belongs to junos-telemetry.
    names differ.
 5. SNMP rows carry poll time, not device time as junos-telemetry's D4
    asks. With NTP on the devices this does not matter.
+6. On vJunos, gNMI's unicast counters of a down port are another port's
+   ("Down ports" above). Worth checking on real hardware before anyone
+   charts unicast from gNMI.
 
 Not tested: the database being down while svipul writes, other domains
-(CPU and memory, LLDP, BGP, optics), and more than three devices.
+(CPU and memory, LLDP, BGP, optics), more than three devices, non-zero
+errors, discards, multicast and broadcast, and lo0 against the CLI
+(``compare.sh`` reads only ge ports).
 
 Cleaning up
 ===========
