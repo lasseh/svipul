@@ -308,12 +308,11 @@ None of this is done; it belongs to junos-telemetry.
 
 ``../../examples/output-junos-telemetry/default.json`` is the output
 config for production (D8 in the ADR): ``output/default.json`` here
-without the print sender and the lab's ``replace`` transformers. It has
-not run; a test only loads it. It expects the worker on the database's
-own host, since junos-telemetry's compose publishes PostgreSQL on
-127.0.0.1 only, and the password in ``PGPASSWORD``. Every order goes
-through it. An order of another shape gives no ``ifName``, so it ends as
-calls the function skips; that is read in the code, not run.
+without the print sender and the lab's ``replace`` transformers. It
+expects the worker on the database's own host, since junos-telemetry's
+compose publishes PostgreSQL on 127.0.0.1 only, and the password in
+``PGPASSWORD``. Every order goes through it. See "The production config"
+below for its run.
 
 Check on real hardware
 ======================
@@ -335,9 +334,66 @@ change those two for a real device.
    seconds, and SNMP was up to 6 s of traffic off the CLI. Hardware may
    refresh at another rate. Read ``snmp stats-cache-lifetime`` there.
 
-Not tested: the database being down while svipul writes, other domains
-(CPU and memory, LLDP, BGP, optics), more than three devices, and lo0
-against the CLI (``compare.sh`` reads only ge ports).
+Not tested: other domains (CPU and memory, LLDP, BGP, optics), more than
+three devices, and lo0 against the CLI (``compare.sh`` reads only ge
+ports).
+
+The production config
+=====================
+
+Run on 2026-12-06 at 23:59 CET with svipul at 2331ba2, the database of
+the jt-lab stack alone (no collector, no API), and a copy of ``lab.toml``
+whose ``OutputConfig`` is ``docs/examples/output-junos-telemetry``. The
+order's target has to be a ``devices.hostname`` there, so the lab
+database got three more rows in mode ``snmp``: ``clab-ml-16-sw1``,
+``clab-ml-16-r1`` and ``clab-ml-16-r2``. They and what was written for
+them are still in the lab database. The scripts and logs are in
+``~/svipul/results/lab-checks`` on the server (``lc4.sh``, ``lc5.sh``).
+
+The worker started and listened. ``interface-counters`` for
+``clab-ml-16-sw1`` was ``OK`` and gave 13 rows in ``interface_counters``,
+13 ``oper-status`` and 13 ``high-speed`` rows in ``telemetry_generic``,
+and 13 rows in ``interfaces``, ge-0/0/0 with its description ``probe-a``.
+
+Orders of another shape for the same device, posted one at a time, each
+``OK`` with no error in the log:
+
+- ``walk-jnx-operating``, a walk keyed on OIDs, and ``get-system`` wrote
+  nothing. They carry no ``ifName``, so the function skips every call.
+- ``walk-if``, a walk of ifTable and ifXTable, wrote 35 rows in
+  ``interface_counters``, 70 in ``telemetry_generic`` and 22 new rows in
+  ``interfaces``, where ``interface-counters`` wrote 13: the walk has no
+  ``elements`` to pick ports with. Its rows carry ``ifName``, and that is
+  all the function asks for. So what ends up in the tables is decided by
+  which orders are posted, not by this config.
+
+A database that is down
+=======================
+
+Check L4 of ``../README.rst``, 2026-12-07 at 00:00 CET, same setup.
+``svipul-addjob -sleep 10s`` posted ``interface-counters`` for sw1, r1
+and r2, and ``docker stop jt-lab-timescaledb-1`` took the database away
+for 61 s. ``tcpdump -ni nl_mgmt_16 udp dst port 161`` counted the
+requests.
+
+====================  ======  ====  ===========  =============
+\                     Orders  FAIL  send failed  SNMP requests
+====================  ======  ====  ===========  =============
+Before, 32 s          12 OK   0     0            60
+Database down, 61 s   18 OK   0     18           90
+After, 38 s           9 OK    0     0            45
+====================  ======  ====  ===========  =============
+
+Every order was ``OK`` in at most 80 ms and nothing was requeued: five
+requests per order all the way, so each device was polled once per
+order. Each order during the stop logged one line, ``clab-ml-16-r2: send
+failed: sending metrics failed: sender failed: beginning database
+transaction failed: dial tcp 127.0.0.1:5432: connect: connection
+refused``. ``interface_counters`` has 39 rows per 10 s before the stop,
+none for the minute of it, and 39 again from the first order after the
+start. The worker was not restarted.
+
+Not tested: a database that accepts the connection and then hangs.
 
 Cleaning up
 ===========

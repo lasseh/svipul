@@ -274,24 +274,24 @@ Codes are not reused. Fixed, and gone from the list:
   value of `Mode`. Now it does not decode, so the queue drops it like bad
   JSON (D7), and `Run` refuses a Go caller's order without a mode before it
   asks for a session. `make agenttest` posts such an order (`no-mode`) and
-  fails unless the worker logs which target it was for and runs nothing. Not
-  yet seen on the lab.
+  fails unless the worker logs which target it was for and runs nothing.
+  Seen on Junos: L1 in `docs/netlab-testing/README.rst`.
 
   G21: a result that could not be sent failed its order, so the order was
   requeued and the device polled a second time although it had answered.
   Read in the code when the output for production was decided (D8). Now the
   order is acked and the failed send is logged with the target (D12). `make
   agenttest` fails unless `simple-hrSWRunPerMem`, whose empty result Skogul
-  refuses, has no FAIL line and a `send failed` line. Not yet seen with a
-  database that is down.
+  refuses, has no FAIL line and a `send failed` line. Seen with the
+  database stopped for a minute: L4.
 
   The rest of G5: a `GetElements` order whose elements match nothing failed
   as "GET for 0 nodes" and was requeued, although nothing is wrong with the
   device (T5 in `docs/netlab-testing/README.rst` shows that on Junos). Now
   the order is acked, the log names the target and the elements, and nothing
   is sent. `make agenttest` fails unless `software-installed`, whose table
-  is empty on Alpine, has no FAIL line and a `no element matches` line. Not
-  yet seen on the lab.
+  is empty on Alpine, has no FAIL line and a `no element matches` line.
+  Seen on Junos: L5.
 
   The address family in G7: the session was opened on the target's name, so
   Go's resolver chose, and on the netlab lab a name with both addresses was
@@ -307,8 +307,8 @@ Codes are not reused. Fixed, and gone from the list:
   remembered it is 9 s again. A name with one family is looked up twice per
   order now, before it was once, each lookup with a limit of 3 s.
   `IPv6First=false` in `snmp.toml` gives the old behaviour. The tests fake
-  the resolver and the device (`snmp/family_test.go`); no device has been
-  asked this way yet.
+  the resolver and the device (`snmp/family_test.go`); seen on the lab in
+  L2 and L3.
 
 - **G3.** The host lock is per process (`inventory/inventory.go:39`). Two
   workers can poll the same target at once (R6). D9: one worker per queue
@@ -345,6 +345,17 @@ G18 was found the same day, in the output of `make agenttest`.
   (`transformer/split.go:165-168`). The worker hands over one metric and
   cannot undo this (R14). It takes a change in Skogul, or an output config
   without `dictsplit` for such orders. D14: Lasse fixes it later.
+
+G22 was measured on the netlab lab on 2026-12-06 (L6 in
+`docs/netlab-testing/README.rst`).
+
+- **G22.** Orders for targets that do not answer keep the others from
+  running. A failed order holds its listener for the attempt, 9 s, and for
+  the 1–10 s sleep before its one requeue (R7). With ten listeners, 31
+  such orders posted ahead of orders for ten live nodes held every
+  listener past the 30 s the orders live: none of the ten ran. Mixed
+  three to one, six of ten ran, the last after 28 s. A name with both
+  address families adds 3 s the first time (D10). Not decided what to do.
 
 G20 was read in the code on 2026-12-06, while G19 was fixed. No run has
 shown it: no order so far keys on such a column.
@@ -392,8 +403,9 @@ in `GLOSSARY.md` since the same day.
 - **D8.** In production the results go to junos-telemetry's database,
   through Skogul's `sql` sender, as tested in lab 16
   (`docs/netlab-testing/junos-telemetry/`). InfluxDB is not a target.
-  The output config is `docs/examples/output-junos-telemetry/`. It has
-  not run, and junos-telemetry needs the changes listed under "Before
+  The output config is `docs/examples/output-junos-telemetry/`. It ran
+  against the lab copy of the database on 2026-12-06 ("The production
+  config" there). junos-telemetry needs the changes listed under "Before
   production" there first.
 - **D9 (answers G3, for now).** One worker per queue. Capacity comes from
   `Workers`, the number of listeners in it. R1 still means capacity to
