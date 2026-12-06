@@ -44,15 +44,15 @@ import (
 	"github.com/lasseh/svipul/snmp"
 )
 
-// Engine is what the workers share: the SNMP engine that carries out the
+// Collector is what the workers share: the SNMP engine that carries out the
 // orders, and the Skogul config their results leave through.
-type Engine struct {
+type Collector struct {
 	Skogul *sconfig.Config // output
 	SNMP   snmp.Engine     // carries out the orders, has the cache of OMaps
 }
 
-// Init reads configuration and whatnot for the engine.
-func (e *Engine) Init(sc string) error {
+// Init reads configuration and whatnot for the collector.
+func (e *Collector) Init(sc string) error {
 	var err error
 	e.Skogul, err = sconfig.Path(sc)
 	if err != nil {
@@ -70,7 +70,7 @@ func (e *Engine) Init(sc string) error {
 
 // Run carries out an order and sends the result, if the order has one, to
 // the svipul handler.
-func (e *Engine) Run(o *snmp.Order) error {
+func (e *Collector) Run(o *snmp.Order) error {
 	m, err := e.SNMP.Run(*o)
 	if err != nil || m == nil {
 		return err
@@ -91,7 +91,7 @@ type job struct {
 	delivery amqp.Delivery
 }
 
-func (e *Engine) Listener(c chan job, name string) {
+func (e *Collector) Listener(c chan job, name string) {
 	svipul.Debugf("Starting listener %s...", name)
 	for order := range c {
 		now := time.Now()
@@ -134,10 +134,10 @@ func main() {
 	}
 	svipul.Debugf("Read config file: %s", configFile)
 	svipul.Init()
-	e := Engine{}
+	e := Collector{}
 	err := e.Init(svipul.Config.OutputConfig)
 	if err != nil {
-		svipul.Fatalf("Couldn't initialize engine: %s", err)
+		svipul.Fatalf("Couldn't initialize collector: %s", err)
 	}
 	c := make(chan job)
 	for i := range svipul.Config.Workers {

@@ -29,7 +29,7 @@ import (
 	sconfig "github.com/telenornms/skogul/config"
 )
 
-// The shipped output config must load and carry the handler Engine.Init
+// The shipped output config must load and carry the handler Collector.Init
 // requires.
 func TestExampleOutputConfig(t *testing.T) {
 	c, err := sconfig.Path("../../docs/examples/output/")
