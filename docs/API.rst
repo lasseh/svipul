@@ -128,6 +128,15 @@ GetElements into individual metrics.
 this applies to you, assume that anything referred to as Metadata is
 available as tags, and the rest is data.
 
+An OCTET STRING is sent as text or as hex. With a ``DISPLAY-HINT`` in the
+MIB it is printed as the hint says: ``36:e9:f1:4f:ab:45`` for
+``ifPhysAddress``. Without one it is sent as text when it reads as text,
+meaning valid UTF-8 where every character is printable or white space.
+Anything else is sent as hex bytes: ``lldpRemChassisId`` gives
+``2C 6B F5 DA 22 C0``. Text with a control character in it, such as a
+trailing NUL, is hex too. Six printable bytes are sent as text even when
+they are a MAC address.
+
 GET
 ---
 

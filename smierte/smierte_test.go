@@ -112,6 +112,7 @@ func TestValue(t *testing.T) {
 	mac := []byte{0x36, 0xe9, 0xf1, 0x4f, 0xab, 0x45}
 	sw := "busybox-1.37"
 	swOID := "hrSWInstalledName.3"
+	chassisOID := "lldpRemChassisId.600763.531.10"
 	agentOID := ".1.3.6.1.4.1.8072.3.2.10"
 	tests := []struct {
 		about string
@@ -130,9 +131,14 @@ func TestValue(t *testing.T) {
 		{"octet string without DisplayHint", swOID, []byte(sw), sw},
 		{"octet string without DisplayHint, as string", swOID, sw, sw},
 		{"octet string without DisplayHint, text with a tab", swOID, []byte("målepunkt\t1"), "målepunkt\t1"},
+		{"octet string without DisplayHint, text with a newline", swOID, []byte("line 1\nline 2"), "line 1\nline 2"},
+		// A control character makes it hex, the NUL that ends a C string included.
+		{"octet string without DisplayHint, text with a trailing NUL", swOID, []byte("eth0\x00"), "65 74 68 30 00"},
+		// The known limit: six printable bytes read as text, MAC address or not.
+		{"octet string without DisplayHint, a MAC of printable bytes", chassisOID, []byte("012ABC"), "012ABC"},
 		// netops-router-1's neighbour in the netlab lab (G19).
-		{"octet string without DisplayHint, not UTF-8", "lldpRemChassisId.600763.531.10", []byte{0x2c, 0x6b, 0xf5, 0xda, 0x22, 0xc0}, "2C 6B F5 DA 22 C0"},
-		{"octet string without DisplayHint, UTF-8 but not text", "lldpRemChassisId.600763.531.10", []byte{0x00, 0x1b, 0x21, 0x3a, 0x4b, 0x5c}, "00 1B 21 3A 4B 5C"},
+		{"octet string without DisplayHint, not UTF-8", chassisOID, []byte{0x2c, 0x6b, 0xf5, 0xda, 0x22, 0xc0}, "2C 6B F5 DA 22 C0"},
+		{"octet string without DisplayHint, UTF-8 but not text", chassisOID, []byte{0x00, 0x1b, 0x21, 0x3a, 0x4b, 0x5c}, "00 1B 21 3A 4B 5C"},
 		{"IpAddress", "ipAdEntAddr.192.0.2.1", "192.0.2.1", "192.0.2.1"},
 		{"Counter32 stays a number", "ifInOctets.501", uint(42), uint(42)},
 		{"Counter64 stays a number", "ifHCInOctets.501", uint64(1 << 40), uint64(1 << 40)},

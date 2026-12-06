@@ -164,8 +164,8 @@ func (n *Node) WalkFrom() string {
 // The decoding is a bit finnicky. We only want to use the "formatted"
 // stuff for types that require rendering, while numbers should be left
 // intact. And then there's OctetString where we DO want to use DisplayHint
-// if present, but NOT if it isn't present, because the default is
-// atrocious.
+// if present. If it isn't present, text stays text, because the default
+// (hex) is atrocious for text, and anything else gets that default (G19).
 func (n *Node) Value(v any) any {
 	if n.typ == nil {
 		return v
@@ -218,7 +218,8 @@ func (n *Node) Value(v any) any {
 }
 
 // text tells whether b reads as text: valid UTF-8, every rune printable or
-// white space. net-snmp makes the same test per byte, ASCII only, so it
+// white space. A control character fails it, the NUL that ends a C string
+// included. net-snmp makes the same test per byte, ASCII only, so it
 // shows non-ASCII text as Hex-STRING where this keeps it. Six printable
 // bytes of a MAC address still pass. Ranging over bytes that are not UTF-8
 // gives U+FFFD, which is printable, so validity is checked first.

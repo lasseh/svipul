@@ -301,6 +301,15 @@ G18 was found the same day, in the output of `make agenttest`.
   cannot undo this (R14). It takes a change in Skogul, or an output config
   without `dictsplit` for such orders.
 
+G20 was read in the code on 2026-12-06, while G19 was fixed. No run has
+shown it: no order so far keys on such a column.
+
+- **G20.** A map key that is not text is kept as a string of its bytes
+  (`omap/map.go`, `walkCB`), the form G19 took away from values. The key
+  is the name a `GetElements` result is filed under, so an order keyed on
+  a column of bytes, `lldpRemChassisId` say, would get names that JSON
+  turns into U+FFFD (R13).
+
 ## Decisions
 
 Made by Lasse on 2026-12-04.
