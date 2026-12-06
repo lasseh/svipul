@@ -112,6 +112,10 @@ are::
 
 The JSON representation is case in-sensitive.
 
+Every order has to have a mode. An order without one is treated like JSON
+that does not parse: the worker logs it and drops it. It is not run and not
+retried.
+
 Output
 ------
 

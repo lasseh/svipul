@@ -55,6 +55,10 @@ has to be OK.
 ``walk-no-mib`` walks ``.1.3.6.1.4.1.2021.4``, which no bundled MIB covers.
 The run fails if a value from outside that OID comes back, or none at all.
 
+Then it posts ``docker/no-mode.json``, an order without a mode. The run
+fails unless the worker logs that it dropped the order and no listener ran
+it (``no-mode: ... order without a mode``).
+
 After the orders it restarts RabbitMQ and posts one more order. The run
 fails unless the worker finds the broker again and runs that order
 (``broker-restart: ... OK``).

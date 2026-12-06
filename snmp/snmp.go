@@ -83,6 +83,9 @@ func (e *Engine) connect(target, community string) (Session, error) {
 // TODO: This needs to be split up and possibly refactored. It's a bit of a
 // beast.
 func (e *Engine) Run(o Order) (*skogul.Metric, error) { //nolint:gocritic // hugeParam: by value, Run defaults o.Key on its own copy
+	if o.Mode == 0 {
+		return nil, fmt.Errorf("order without a mode")
+	}
 	host, err := inventory.LockHost(o.Target)
 	if err != nil {
 		return nil, fmt.Errorf("unable to acquire host lock: %w", err)
@@ -268,6 +271,19 @@ func (o Order) String() string {
 	return o.Target
 }
 
+// UnmarshalJSON reads an order, and refuses one without a mode. The queue
+// drops what does not decode, so such an order never reaches a device (D7).
+func (o *Order) UnmarshalJSON(b []byte) error {
+	type plain Order // has no UnmarshalJSON, so this does not call itself
+	if err := json.Unmarshal(b, (*plain)(o)); err != nil {
+		return err
+	}
+	if o.Mode == 0 {
+		return fmt.Errorf("order without a mode")
+	}
+	return nil
+}
+
 // ResolveM is how the OIDs in a result are written.
 type ResolveM int
 
@@ -315,13 +331,14 @@ func (r ResolveM) MarshalJSON() ([]byte, error) {
 // Mode is what an order asks for.
 type Mode int
 
-// What an order can have as Mode.
+// What an order can have as Mode. The zero value is none of them: an order
+// has to say what it asks for (D7).
 const (
-	Walk        Mode = iota // Do a walk
-	Get                     // Get just these oids
-	GetElements             // Get these specific oids, but per elements
-	BuildMap                // Build an OMap
-	ClearMap                // Clear the OMap cache
+	Walk        Mode = iota + 1 // Do a walk
+	Get                         // Get just these oids
+	GetElements                 // Get these specific oids, but per elements
+	BuildMap                    // Build an OMap
+	ClearMap                    // Clear the OMap cache
 )
 
 // UnmarshalJSON reads a Mode from its name. Case does not matter.

@@ -266,7 +266,11 @@ Codes are not reused. Fixed, and gone from the list:
   gives without a hint (`2C 6B F5 DA 22 C0`). `lldpRemChassisId` from Junos
   arrived as `,k` and U+FFFD before. A MAC address of six printable bytes
   still reads as text. Only the subtype column tells, and reading it is
-  interpretation (R13).
+  interpretation (R13). G6: an order without `mode` ran as a walk, because
+  `Walk` was the zero value of `Mode`. Now it does not decode, so the queue
+  drops it like bad JSON (D7), and `Run` refuses a Go caller's order
+  without a mode before it asks for a session. Shown by the tests; not yet
+  seen against a device.
 
 - **G3.** The host lock is per process (`inventory/inventory.go:39`). Two
   workers can poll the same target at once (R6). D9: one worker per queue
@@ -277,9 +281,6 @@ Codes are not reused. Fixed, and gone from the list:
   through Skogul like any other result.
 - **G5.** A `GetElements` order whose elements match nothing fails as "GET for
   0 nodes" and is retried, although nothing is wrong with the device.
-- **G6.** An order without `mode` runs as `Walk`, the slowest mode, because it
-  is the zero value of `Mode` (`snmp/snmp.go:320`) (R8). D7 decides what it
-  does instead.
 - **G7.** SNMP v2c on UDP/161 is hard-coded (`session/session.go:47-50`). The
   transport is fixed to `udp`, so the address family cannot be chosen per
   order or per worker. On the netlab lab (2026-12-06, T13 in
@@ -367,7 +368,7 @@ in `GLOSSARY.md` since the same day.
   logged, and not retried. It ran as a walk only because `Walk` is the
   first value of `Mode`. No doc gave mode a default, and a walk is the
   dearest way to read a field that was left out (R8). R9 stands: mode is
-  what the order asks for, not a knob. Not built yet.
+  what the order asks for, not a knob.
 - **D8.** In production the results go to junos-telemetry's database,
   through Skogul's `sql` sender, as tested in lab 16
   (`docs/netlab-testing/junos-telemetry/`). InfluxDB is not a target.

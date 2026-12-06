@@ -58,6 +58,18 @@ if [ "$in" -eq 0 ] || [ "$in" -ne "$all" ]; then
 	exit 1
 fi
 
+# An order without a mode is dropped where it is decoded: the log says so,
+# and no listener runs it.
+docker compose exec -T worker /svipul/svipul-addjob -broker "$broker" docs/snmpd-testing/docker/no-mode.json 2>/dev/null
+settle
+docker logs "$worker" 2>&1 >/dev/null | tail -n +$((seen_log + 1)) >"$out/no-mode.log"
+seen_log=$(docker logs "$worker" 2>&1 >/dev/null | wc -l)
+if ! grep 'order without a mode' "$out/no-mode.log" | sed 's/^/no-mode: /' | grep . ||
+	grep -E ' (OK|FAIL) ' "$out/no-mode.log"; then
+	echo "no-mode: the order was not dropped where it is decoded" >&2
+	exit 1
+fi
+
 # The worker has to find the broker again on its own after a restart, and
 # run an order posted after it.
 docker compose restart rabbitmq
