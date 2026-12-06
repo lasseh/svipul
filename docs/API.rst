@@ -434,7 +434,9 @@ every name with an e in it, ``^e`` only those that start with one. An
 order with an element that is not a valid regular expression fails, and
 so does a GetElements order with no elements at all. An order whose
 elements match no name on the device does not fail: the worker logs that
-nothing matched and sends no result.
+nothing matched and sends no result. The names are those of the cached
+map, so a name newer than the map is not matched until the map is built
+again (see BuildMap and ClearMap below).
 
 An other example, using ``hrSWInstalledTable``::
 

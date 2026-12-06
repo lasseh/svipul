@@ -78,8 +78,8 @@ func (e *Engine) connect(target, community string) (Session, error) {
 // Run starts an SNMP session for a target and collects the specified oids.
 // If the order has a key or elements, it uses an omap, building it on
 // demand. The result is handed back, not sent anywhere. BuildMap and
-// ClearMap have no result: for them the metric is nil. So it is for a
-// GetElements order whose elements match nothing.
+// ClearMap have no result: for them the metric is nil. The same holds for
+// a GetElements order whose elements match nothing.
 //
 // TODO: This needs to be split up and possibly refactored. It's a bit of a
 // beast.
