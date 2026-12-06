@@ -295,7 +295,7 @@ Result::
                   "ifOutUcastPkts": 30,
                   "ifPhysAddress": "",
                   "ifPromiscuousMode": "false(2)",
-                  "ifSpecific": "",
+                  "ifSpecific": ".0.0",
                   "ifSpeed": 10000000,
                   "ifType": "softwareLoopback(24)"
                 },
@@ -337,7 +337,7 @@ Result::
                   "ifOutUcastPkts": 18283,
                   "ifPhysAddress": "52:54:00:cb:64:19",
                   "ifPromiscuousMode": "false(2)",
-                  "ifSpecific": "",
+                  "ifSpecific": ".0.0",
                   "ifSpeed": 0,
                   "ifType": "ethernetCsmacd(6)"
                 }
@@ -438,28 +438,28 @@ Result::
               "data": {
                 "chromium-common_115.0.5790.170-1~deb11u1_amd64": {
                   "hrSWInstalledDate": "2023-8-7,15:30:56.0,+2:0",
-                  "hrSWInstalledID": "",
+                  "hrSWInstalledID": ".0.0",
                   "hrSWInstalledIndex": 33,
                   "hrSWInstalledName": "chromium-common_115.0.5790.170-1~deb11u1_amd64",
                   "hrSWInstalledType": "application(4)"
                 },
                 "chromium-sandbox_115.0.5790.170-1~deb11u1_amd64": {
                   "hrSWInstalledDate": "2023-8-7,15:30:56.0,+2:0",
-                  "hrSWInstalledID": "",
+                  "hrSWInstalledID": ".0.0",
                   "hrSWInstalledIndex": 34,
                   "hrSWInstalledName": "chromium-sandbox_115.0.5790.170-1~deb11u1_amd64",
                   "hrSWInstalledType": "application(4)"
                 },
                 "chromium_115.0.5790.170-1~deb11u1_amd64": {
                   "hrSWInstalledDate": "2023-8-7,15:30:56.0,+2:0",
-                  "hrSWInstalledID": "",
+                  "hrSWInstalledID": ".0.0",
                   "hrSWInstalledIndex": 32,
                   "hrSWInstalledName": "chromium_115.0.5790.170-1~deb11u1_amd64",
                   "hrSWInstalledType": "application(4)"
                 },
                 "libchromaprint1_1.5.0-2_amd64": {
                   "hrSWInstalledDate": "2022-3-2,13:11:59.0,+1:0",
-                  "hrSWInstalledID": "",
+                  "hrSWInstalledID": ".0.0",
                   "hrSWInstalledIndex": 339,
                   "hrSWInstalledName": "libchromaprint1_1.5.0-2_amd64",
                   "hrSWInstalledType": "application(4)"
