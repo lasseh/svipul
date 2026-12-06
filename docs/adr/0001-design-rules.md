@@ -18,8 +18,9 @@ kly's design is.
 ## What Svipul is for
 
 Svipul collects data from large numbers of network devices without hurting the
-devices. This repository holds one piece of that: `svipul-snmp`, a worker that
-takes an **order** (one JSON message naming one target) from a RabbitMQ queue,
+devices. This repository holds one piece of that: `svipul-snmp`, a collector
+that takes an **order** (one JSON message naming one target) from a RabbitMQ
+queue,
 runs it against the device over SNMP, and hands the result to Skogul, which is
 embedded as a library. `svipul-addjob` publishes order files to the queue.
 
@@ -185,7 +186,7 @@ replaceable. Anything that needs knowledge of the wider system stays outside it.
   version.
   *Stated in those commit messages.*
 - **R18. Logging: one line per order, debug free when off, no secrets.** Keep
-  the `[worker]: target OK|FAIL duration` line as the operational log. Use
+  the `[listener]: target OK|FAIL duration` line as the operational log. Use
   `svipul.Debugf` in hot paths. Redact credentials (da1ca18).
   *Stated: `log.go`.*
 - **R19. Config is one TOML file with compiled-in defaults that run out of
@@ -374,17 +375,18 @@ in `GLOSSARY.md` since the same day.
   not run, and junos-telemetry needs the changes listed under "Before
   production" there first.
 - **D9 (answers G3, for now).** One worker per queue. Capacity comes from
-  `Workers`, the number of listeners in it. More workers are still how R1
-  means capacity to grow, and that waits for a lock all workers share
-  (R6). No such lock is planned yet.
+  `Workers`, the number of listeners in it. R1 still means capacity to
+  grow by starting more workers. That waits for a lock all workers share
+  (R6).
 - **D10 (answers the address half of G7).** A target name with both
   address families is polled over IPv6 first. If the first request gets no
   answer, the same order runs over IPv4, and the worker remembers that for
-  the target as long as it keeps a map (`MaxMapAge`, an hour). Only an
-  answer shows that a device can be reached over UDP. This is one setting
-  in `snmp.toml`, on by default (R19). There is no order field: an issuer
-  that wants one family for a device sends the address as the target. Not
-  built yet.
+  the target for `MaxMapAge`, an hour by default, the age limit maps have.
+  A device that never answers over IPv6 costs one timeout per `MaxMapAge`.
+  Only an answer shows that a device can be reached over UDP. This is one
+  setting in `snmp.toml`, on by default (R19). There is no order field: an
+  issuer that wants one family for a device sends the address as the
+  target. Not built yet.
 - **D11.** SNMP v2c is the only version. No device needs SNMPv3, so that
   half of G7 stays a gap and nothing is built for it (D4).
 - **D12 (answers G21).** A result that cannot be sent does not fail its
