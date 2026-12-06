@@ -306,6 +306,15 @@ None of this is done; it belongs to junos-telemetry.
    asks. With NTP on the devices this does not matter.
 6. The checks under "Check on real hardware" below.
 
+``../../examples/output-junos-telemetry/default.json`` is the output
+config for production (D8 in the ADR): ``output/default.json`` here
+without the print sender and the lab's ``replace`` transformers. It has
+not run; a test only loads it. It expects the worker on the database's
+own host, since junos-telemetry's compose publishes PostgreSQL on
+127.0.0.1 only, and the password in ``PGPASSWORD``. Every order goes
+through it. An order of another shape gives no ``ifName``, so it ends as
+calls the function skips; that is read in the code, not run.
+
 Check on real hardware
 ======================
 

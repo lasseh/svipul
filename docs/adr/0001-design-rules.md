@@ -18,8 +18,9 @@ kly's design is.
 ## What Svipul is for
 
 Svipul collects data from large numbers of network devices without hurting the
-devices. This repository holds one piece of that: `svipul-snmp`, a worker that
-takes an **order** (one JSON message naming one target) from a RabbitMQ queue,
+devices. This repository holds one piece of that: `svipul-snmp`, a collector
+that takes an **order** (one JSON message naming one target) from a RabbitMQ
+queue,
 runs it against the device over SNMP, and hands the result to Skogul, which is
 embedded as a library. `svipul-addjob` publishes order files to the queue.
 
@@ -185,7 +186,7 @@ replaceable. Anything that needs knowledge of the wider system stays outside it.
   version.
   *Stated in those commit messages.*
 - **R18. Logging: one line per order, debug free when off, no secrets.** Keep
-  the `[worker]: target OK|FAIL duration` line as the operational log. Use
+  the `[listener]: target OK|FAIL duration` line as the operational log. Use
   `svipul.Debugf` in hot paths. Redact credentials (da1ca18).
   *Stated: `log.go`.*
 - **R19. Config is one TOML file with compiled-in defaults that run out of
@@ -268,7 +269,8 @@ Codes are not reused. Fixed, and gone from the list:
   interpretation (R13).
 
 - **G3.** The host lock is per process (`inventory/inventory.go:39`). Two
-  workers can poll the same target at once (R6).
+  workers can poll the same target at once (R6). D9: one worker per queue
+  until that changes.
 - **G4.** Issuers get no error report. Bad JSON is rejected and a failed order
   is dropped after one retry; both are only logged. kly lists better error
   reporting as future work (`docs/API.rst`). By R3 a failure report leaves
@@ -276,13 +278,15 @@ Codes are not reused. Fixed, and gone from the list:
 - **G5.** A `GetElements` order whose elements match nothing fails as "GET for
   0 nodes" and is retried, although nothing is wrong with the device.
 - **G6.** An order without `mode` runs as `Walk`, the slowest mode, because it
-  is the zero value of `Mode` (`snmp/snmp.go:320`) (R8).
+  is the zero value of `Mode` (`snmp/snmp.go:320`) (R8). D7 decides what it
+  does instead.
 - **G7.** SNMP v2c on UDP/161 is hard-coded (`session/session.go:47-50`). The
   transport is fixed to `udp`, so the address family cannot be chosen per
   order or per worker. On the netlab lab (2026-12-06, T13 in
   `docs/netlab-testing/README.rst`) a name with both addresses was polled
   over IPv4: the static binary uses Go's own resolver, which puts IPv4 ahead
-  of ULA IPv6 (RFC 6724). An IPv6 literal works.
+  of ULA IPv6 (RFC 6724). An IPv6 literal works. D10 decides the address
+  family, D11 the version.
 
 G16 is a bug found on 2026-12-05, while the decoding moved into `smierte`.
 It is older than that move.
@@ -308,7 +312,7 @@ G18 was found the same day, in the output of `make agenttest`.
   whole metric for every value that is not a dictionary
   (`transformer/split.go:165-168`). The worker hands over one metric and
   cannot undo this (R14). It takes a change in Skogul, or an output config
-  without `dictsplit` for such orders.
+  without `dictsplit` for such orders. D14: Lasse fixes it later.
 
 G20 was read in the code on 2026-12-06, while G19 was fixed. No run has
 shown it: no order so far keys on such a column.
@@ -318,6 +322,17 @@ shown it: no order so far keys on such a column.
   is the name a `GetElements` result is filed under, so an order keyed on
   a column of bytes, `lldpRemChassisId` say, would get names that JSON
   turns into U+FFFD (R13).
+
+G21 was read in the code on 2026-12-06, when the output for production was
+decided (D8). No run has shown it: `docs/netlab-testing/junos-telemetry/`
+lists the database being down as not tested.
+
+- **G21.** A result that cannot be sent fails its order
+  (`cmd/svipul-snmp/main.go`, `Collector.Run`), and a failed order is
+  requeued. So the device is polled a second time although it answered,
+  and the listener sleeps 1–10 s first (R7). With the `sql` sender that is
+  every order while the database is down. D12 decides what it does
+  instead.
 
 ## Decisions
 
@@ -344,3 +359,44 @@ Made by Lasse on 2026-12-04.
   transient, so R7 holds. A broker that still holds the old queue needs
   `rabbitmqctl delete_queue svipul` once, and an issuer that declares the
   queue itself must declare it durable.
+
+Made by Lasse on 2026-12-06. The terms worker, listener and collector are
+in `GLOSSARY.md` since the same day.
+
+- **D7 (answers G6).** An order without `mode` is rejected like bad JSON:
+  logged, and not retried. It ran as a walk only because `Walk` is the
+  first value of `Mode`. No doc gave mode a default, and a walk is the
+  dearest way to read a field that was left out (R8). R9 stands: mode is
+  what the order asks for, not a knob. Not built yet.
+- **D8.** In production the results go to junos-telemetry's database,
+  through Skogul's `sql` sender, as tested in lab 16
+  (`docs/netlab-testing/junos-telemetry/`). InfluxDB is not a target.
+  The output config is `docs/examples/output-junos-telemetry/`. It has
+  not run, and junos-telemetry needs the changes listed under "Before
+  production" there first.
+- **D9 (answers G3, for now).** One worker per queue. Capacity comes from
+  `Workers`, the number of listeners in it. R1 still means capacity to
+  grow by starting more workers. That waits for a lock all workers share
+  (R6).
+- **D10 (answers the address half of G7).** A target name with both
+  address families is polled over IPv6 first. If the first request gets no
+  answer, the same order runs over IPv4, and the worker remembers that for
+  the target for `MaxMapAge`, an hour by default, the age limit maps have.
+  A device that never answers over IPv6 costs one timeout per `MaxMapAge`.
+  Only an answer shows that a device can be reached over UDP. This is one
+  setting in `snmp.toml`, on by default (R19). There is no order field: an
+  issuer that wants one family for a device sends the address as the
+  target. Not built yet.
+- **D11.** SNMP v2c is the only version. No device needs SNMPv3, so that
+  half of G7 stays a gap and nothing is built for it (D4).
+- **D12 (answers G21).** A result that cannot be sent does not fail its
+  order. The order is acked and the failed send is logged. That sample is
+  lost, and the next order repairs it (R7). Not built yet.
+- **D13.** The tag `dictsplit` adds in the packaged output config is named
+  `ifIndex`, for what it holds. It was `ifName`, beside a field of that
+  name that holds the name (T15 in `docs/netlab-testing/README.rst`). Not
+  changed yet.
+- **D14 (on G18).** Lasse fixes G18 later. The bug is in Skogul's
+  `dictsplit`, and nothing changes in svipul for it now. With the output
+  of D8 the copies end as calls the database function skips. That is read
+  in the code, not run.
