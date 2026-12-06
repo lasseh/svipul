@@ -1,0 +1,8 @@
+# svipul-snmp config for writing into junos-telemetry's database on the
+# lab server, see README.rst next to this file. Run the worker from the
+# top of the svipul tree with PGPASSWORD set to the svipul login's
+# password; the SQL sender's connection string leaves it out.
+
+Broker="amqp://svipul:svipul@127.0.0.1:5672/"
+DefaultCommunity="svipul-lab"
+OutputConfig="docs/netlab-testing/junos-telemetry/output"

@@ -12,6 +12,8 @@ sizes change. The EX3300 orders in ``docs/examples/orders/ex`` are still
 needed for that.
 
 Everything on this page was run on 2026-12-06. The results are at the end.
+``junos-telemetry/README.rst`` covers writing SNMP into junos-telemetry's
+tables, next to its gNMI data.
 
 The lab server
 ==============

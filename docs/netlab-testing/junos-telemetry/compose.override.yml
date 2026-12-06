@@ -1,0 +1,9 @@
+# Lab override for junos-telemetry's deploy/docker-compose.yml on
+# c-lab-srv-1. A container on a compose bridge cannot reach the netlab
+# management bridges (192.168.<id>.0/24), so the collector runs on the
+# host network and reaches the database on its published port. Its own
+# listener moves off 8080, which taillight holds on that server.
+services:
+  collector:
+    network_mode: host
+    ports: !reset []
