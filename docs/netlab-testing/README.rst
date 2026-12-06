@@ -418,7 +418,17 @@ T11 Pass, with one blip
 	reached its agent (84 packets in, 84 out, no drops), five more cold runs
 	were OK in 40 to 50 ms, and the other nodes polled for the first time
 	had no such trouble. With the maps cached, all ten were OK in 20 to
-	50 ms, 1.0 s in all.
+	50 ms, 1.0 s in all. Per node, from ``worker.log``:
+
+	============ ====================== ==============
+	Build        Maps cleared           Maps cached
+	============ ====================== ==============
+	router 26.2  50, 50 ms              30, 30 ms
+	router 23.4  50, 70 ms; router-4    20, 20, 20 ms
+	             9 s, then 60 ms
+	vPTX 26.2    70, 160 ms             40, 30 ms
+	switch 26.2  70, 70, 60 ms          40, 50, 50 ms
+	============ ====================== ==============
 
 T12 Pass
 	Each attempt took 9 s (3 s, then 6 s), was requeued once, after 10 and
@@ -436,15 +446,17 @@ T13 Pass
 	with both addresses means IPv4 (G7).
 
 T14 Pass, with ten blips like T11's
-	15:06 to 17:06, 1209 runs, 1199 OK in 20 to 100 ms. Ten timed out on
-	both tries (9 s): 10 of the 960 runs on the router and switch builds,
-	none of the 240 on vPTX. Nine were OK when requeued 2 to 10 s later.
-	router-2's requeue at 16:31 timed out too and was dropped (R7); its
-	next order, a minute later, was OK. No snmpget ran alongside, so the
-	pass criterion's check is not met to the letter. The device answered
-	seconds later each time, and the blips came only from the vJunos
-	builds, so this looks like the lab. A capture on ``nl_mgmt_14`` during
-	a soak would tell whether the VM or the path drops the requests.
+	15:06 to 17:06, 1200 orders, 120 per node. With nine requeues that
+	made 1209 runs, and 1199 of them were OK in 20 to 100 ms. Ten runs
+	timed out on both tries (9 s). All ten were on the router and switch
+	builds, which had 960 of the orders. None were on vPTX, which had
+	240. Nine were OK when requeued 2 to 10 s later. router-2's requeue at
+	16:31 timed out too and was dropped (R7); its next order, a minute
+	later, was OK. No snmpget ran alongside, so the pass criterion's check
+	is not met to the letter. Each node answered again within a minute,
+	and the blips came only from the vJunos builds, so this looks like the
+	lab. A capture on ``nl_mgmt_14`` during a soak would tell whether the
+	VM or the path drops the requests.
 
 	Worker RSS (``ps -o rss``) had a median of 72.6 MiB in the first ten
 	minutes, and 74.4 MiB in the last ten minutes of each hour. It ranged
