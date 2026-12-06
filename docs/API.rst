@@ -15,7 +15,8 @@ are gone if the broker restarts, and they expire after their TTL.
 
 A worker that loses the broker, or cannot reach it at start, tries again
 every 5 seconds until it is back. Orders it was running when the broker
-went away are redelivered if the broker still has them.
+went away are redelivered if the broker still has them. Such an order runs
+twice, and it is dropped if the second run fails.
 
 Older versions declared the queue without durable, which RabbitMQ 4.4
 refuses. A broker that still holds that queue refuses the durable one too

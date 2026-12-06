@@ -26,14 +26,12 @@
 package main
 
 import (
-	"context"
 	"flag"
-	"fmt"
 	"os"
 	"time"
 
 	"github.com/lasseh/svipul"
-	amqp "github.com/rabbitmq/amqp091-go"
+	"github.com/lasseh/svipul/queue"
 )
 
 var sleeptime = flag.Duration("sleep", -time.Second, "sleep between iterations, negative value means only one execution")
@@ -43,30 +41,11 @@ var amqpURL = flag.String("broker", "amqp://guest:guest@localhost:5672/", "AMQP 
 
 func main() {
 	flag.Parse()
-	conn, err := amqp.Dial(*amqpURL)
+	q, err := queue.Open(*amqpURL)
 	if err != nil {
-		svipul.Fatalf("failed to connect to rabbitMQ: %s", err)
+		svipul.Fatalf("%s", err)
 	}
-
-	defer conn.Close()
-
-	ch, err := conn.Channel()
-	if err != nil {
-		svipul.Fatalf("failed to connect to open a channel: %s", err)
-	}
-	defer ch.Close()
-
-	q, err := ch.QueueDeclare(
-		"svipul", // name
-		true,     // durable, as svipul-snmp declares it
-		false,    // delete when unused
-		false,    // exclusive
-		false,    // no-wait
-		nil,      // arguments
-	)
-	if err != nil {
-		svipul.Fatalf("failed to declare a queue: %s", err)
-	}
+	defer q.Close()
 	flag.Parse()
 	if expire.Milliseconds() < 1 {
 		svipul.Fatalf("TTL must be at least 1ms")
@@ -83,24 +62,10 @@ func main() {
 		}
 		bs = append(bs, b)
 	}
-	ttl := fmt.Sprintf("%d", expire.Milliseconds())
-	svipul.Debugf("expire: %s", ttl)
+	svipul.Debugf("expire: %s", expire)
 	for {
 		for idx, b := range bs {
-			// One timeout per publish: amqp091 honours the context, so
-			// a shared one would end every loop after 5 seconds.
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			err = ch.PublishWithContext(ctx,
-				"",     // exchange
-				q.Name, // routing key
-				false,  // mandatory
-				false,  // immediate
-				amqp.Publishing{
-					ContentType: "text/json",
-					Expiration:  ttl,
-					Body:        b,
-				})
-			cancel()
+			err = q.Publish(b, *expire)
 			if err != nil {
 				svipul.Fatalf("failed to publish a message: %s", err)
 			}

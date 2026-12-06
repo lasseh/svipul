@@ -64,8 +64,9 @@ replaceable. Anything that needs knowledge of the wider system stays outside it.
   SNMP collector. Another collection protocol (gNMI etc.) is a new
   `cmd/svipul-<proto>` with the same order-in, Skogul-out contract, not a
   mode of `svipul-snmp`. Code shared between collectors lives in the root
-  package. IPv4 and IPv6 are not collection protocols: address family is
-  handled inside each collector.
+  package, or in a package of its own next to it, as the host locks
+  (`inventory`) and the queue (`queue`) do. IPv4 and IPv6 are not collection
+  protocols: address family is handled inside each collector.
   *That other collection protocols are intended is stated: README ("the
   architecture should support multiple protocols for collection"), `doc.go`,
   and the diagram, which names gNMI. No other protocol has a plan or code.
@@ -97,7 +98,7 @@ replaceable. Anything that needs knowledge of the wider system stays outside it.
   Telling the issuer that an order failed is reporting, not a delivery
   guarantee, and is wanted (G4).
   *Retry-once is stated (`docs/API.rst`). Kept as a principle by D3. The
-  reasoning is inferred from the queue settings in `cmd/svipul-snmp/main.go`;
+  reasoning is inferred from the queue settings, now in `queue/queue.go`;
   kly declared the queue non-durable, which D6 changed.*
 - **R8. Walk rarely, GET precisely.** Walks are slow on network hardware. The
   normal path is `GetElements`: walk one key column once, cache the

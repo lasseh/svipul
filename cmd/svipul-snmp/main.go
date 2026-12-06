@@ -27,19 +27,15 @@
 package main
 
 import (
-	"encoding/json"
-	"errors"
 	"flag"
 	"fmt"
-	"math/rand/v2"
 	"net/url"
-	"time"
 
 	"github.com/lasseh/svipul"
-	amqp "github.com/rabbitmq/amqp091-go"
 	"github.com/telenornms/skogul"
 	sconfig "github.com/telenornms/skogul/config"
 
+	"github.com/lasseh/svipul/queue"
 	"github.com/lasseh/svipul/smierte"
 	"github.com/lasseh/svipul/snmp"
 )
@@ -85,45 +81,6 @@ func (e *Collector) Run(o *snmp.Order) error {
 	return nil
 }
 
-// job is an order and the delivery it came in, which is what gets acked.
-type job struct {
-	snmp.Order
-	delivery amqp.Delivery
-}
-
-func (e *Collector) Listener(c chan job, name string) {
-	svipul.Debugf("Starting listener %s...", name)
-	for order := range c {
-		now := time.Now()
-		err := e.Run(&order.Order)
-		since := time.Since(now).Round(time.Millisecond * 10)
-		if err != nil {
-			requeue := true
-			if order.delivery.Redelivered {
-				requeue = false
-			}
-			svipul.Logf("[%2s]: %-15s FAIL %s: %s (requeue: %v)", name, order, since.String(), err, requeue)
-			if requeue {
-				delayR := rand.IntN(10)
-				d := time.Second*1 + time.Second*time.Duration(delayR)
-				svipul.Debugf("Sleeping %v before NACK/requeue", d)
-				time.Sleep(d)
-			}
-			err2 := order.delivery.Nack(false, requeue)
-			if err2 != nil {
-				svipul.Logf("NAck failed: %s", err2)
-			}
-
-		} else {
-			svipul.Logf("[%2s]: %-15s OK %s", name, order, since.String())
-			err2 := order.delivery.Ack(false)
-			if err2 != nil {
-				svipul.Logf("Ack failed: %s", err2)
-			}
-		}
-	}
-}
-
 func main() {
 	var configFile string
 	flag.BoolVar(&svipul.Config.Debug, "debug", false, "enable debug")
@@ -139,96 +96,10 @@ func main() {
 	if err != nil {
 		svipul.Fatalf("Couldn't initialize collector: %s", err)
 	}
-	c := make(chan job)
-	for i := range svipul.Config.Workers {
-		go e.Listener(c, fmt.Sprintf("%d", i))
-		time.Sleep(time.Microsecond * 20)
-	}
-	svipul.Logf("Started %d workers", svipul.Config.Workers)
 	amURL, err := url.Parse(svipul.Config.Broker)
 	if err != nil {
 		svipul.Fatalf("Can't parse broker url: %s", err)
 	}
 	svipul.Debugf("Connecting to broker: %v", amURL.Redacted())
-	for {
-		err := consume(c)
-		svipul.Logf("%s. Trying the broker again in %v.", err, reconnectDelay)
-		time.Sleep(reconnectDelay)
-	}
-}
-
-// reconnectDelay is the wait before a new attempt to reach the broker.
-const reconnectDelay = 5 * time.Second
-
-// consume connects to the broker and hands orders to c until the connection
-// is lost or cannot be set up. It always returns an error.
-//
-// amqp091's own Recovery is not used: it keeps the Channel, so an ack for an
-// order taken before the loss would reach the new channel with a delivery tag
-// that channel never issued.
-func consume(c chan<- job) error {
-	conn, err := amqp.Dial(svipul.Config.Broker)
-	if err != nil {
-		return fmt.Errorf("can't connect to broker: %w", err)
-	}
-	defer conn.Close()
-
-	ch, err := conn.Channel()
-	if err != nil {
-		return fmt.Errorf("can't get channel: %w", err)
-	}
-	defer ch.Close()
-	closed := ch.NotifyClose(make(chan *amqp.Error, 1))
-	err = ch.Qos(svipul.Config.Workers+1, 0, true)
-	if err != nil {
-		return fmt.Errorf("can't set qos: %w", err)
-	}
-
-	q, err := ch.QueueDeclare(
-		"svipul", // name
-		true,     // durable: RabbitMQ 4.4 refuses a queue that is neither durable nor exclusive
-		false,    // delete when unused
-		false,    // exclusive
-		false,    // no-wait
-		nil,      // arguments
-	)
-	if err != nil {
-		return fmt.Errorf("can't declare queue: %w", err)
-	}
-
-	msgs, err := ch.Consume(
-		q.Name, // queue
-		"",     // consumer
-		false,  // auto-ack
-		false,  // exclusive
-		false,  // no-local
-		false,  // no-wait
-		nil,    // args
-	)
-	if err != nil {
-		return fmt.Errorf("can't register consumer: %w", err)
-	}
-	svipul.Logf("Listening for orders")
-	for d := range msgs {
-		order := job{delivery: d}
-		err = json.Unmarshal(d.Body, &order.Order)
-		if err != nil {
-			svipul.Logf("order json unmarshal: %s", err)
-			if err2 := d.Reject(false); err2 != nil {
-				svipul.Logf("Reject failed: %s", err2)
-			}
-			continue
-		}
-		c <- order
-	}
-	// The library reports the reason before it closes msgs. There is none
-	// when only the consumer was cancelled, as when the queue is deleted.
-	select {
-	case reason := <-closed:
-		if reason != nil {
-			return fmt.Errorf("lost the broker: %w", reason)
-		}
-	default:
-	}
-	return errors.New("lost the broker: no more orders from the queue")
+	queue.Serve(svipul.Config.Broker, svipul.Config.Workers, e.Run)
 }

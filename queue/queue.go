@@ -1,0 +1,242 @@
+/*
+ * svipul queue
+ *
+ * Copyright (c) 2022 Telenor Norge AS
+ * Author(s):
+ *  - Kristian Lyngstøl <kly@kly.no>
+ *
+ * This library is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public
+ * License as published by the Free Software Foundation; either
+ * version 2.1 of the License, or (at your option) any later version.
+ *
+ * This library is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public
+ * License along with this library; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA
+ * 02110-1301  USA
+ */
+
+/*
+Package queue is the RabbitMQ side of svipul: the queue that orders are
+posted to and taken from. svipul-addjob posts with it, and a collector takes
+orders off it and runs them.
+
+An order that fails is put back on the queue once, after 1 to 10 seconds,
+and dropped if it fails again. What is not an order at all is dropped at
+once.
+
+When the connection to the broker goes away, the orders that are running
+are not acknowledged yet, and the acks for them fail when they are done.
+The broker hands them out again, marked as redelivered, if they have not
+expired by then. So an order can run twice, and it is dropped if the second
+run fails.
+*/
+package queue
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math/rand/v2"
+	"time"
+
+	"github.com/lasseh/svipul"
+	amqp "github.com/rabbitmq/amqp091-go"
+)
+
+// Name is the queue the orders are on.
+const Name = "svipul"
+
+// reconnectDelay is the wait before a new attempt to reach the broker.
+const reconnectDelay = 5 * time.Second
+
+// requeueDelay gives the wait before a failed order goes back on the
+// queue. It is a variable so the tests do not have to wait.
+var requeueDelay = func() time.Duration {
+	delayR := rand.IntN(10)
+	return time.Second*1 + time.Second*time.Duration(delayR)
+}
+
+// Queue is a connection to the broker, with the queue declared.
+type Queue struct {
+	conn *amqp.Connection
+	ch   *amqp.Channel
+}
+
+// Open connects to the broker and declares the queue. Everything that uses
+// the queue declares it here, since RabbitMQ refuses a declaration that is
+// not the same as the one the queue was made with.
+func Open(broker string) (*Queue, error) {
+	conn, err := amqp.Dial(broker)
+	if err != nil {
+		return nil, fmt.Errorf("can't connect to broker: %w", err)
+	}
+	ch, err := conn.Channel()
+	if err != nil {
+		conn.Close()
+		return nil, fmt.Errorf("can't get channel: %w", err)
+	}
+	_, err = ch.QueueDeclare(
+		Name,  // name
+		true,  // durable: RabbitMQ 4.4 refuses a queue that is neither durable nor exclusive
+		false, // delete when unused
+		false, // exclusive
+		false, // no-wait
+		nil,   // arguments
+	)
+	if err != nil {
+		conn.Close()
+		return nil, fmt.Errorf("can't declare queue: %w", err)
+	}
+	return &Queue{conn: conn, ch: ch}, nil
+}
+
+// Close ends the connection to the broker.
+func (q *Queue) Close() {
+	q.ch.Close()
+	q.conn.Close()
+}
+
+// Publish posts one order. The order is not persistent, and it is gone
+// when ttl has passed whether a collector took it or not.
+func (q *Queue) Publish(order []byte, ttl time.Duration) error {
+	// One timeout per publish: amqp091 honours the context, so
+	// a shared one would end every loop after 5 seconds.
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	return q.ch.PublishWithContext(ctx,
+		"",    // exchange
+		Name,  // routing key
+		false, // mandatory
+		false, // immediate
+		amqp.Publishing{
+			ContentType: "text/json",
+			Expiration:  fmt.Sprintf("%d", ttl.Milliseconds()),
+			Body:        order,
+		})
+}
+
+// job is an order and the delivery it came in, which is what gets acked.
+type job[T any] struct {
+	order    T
+	delivery amqp.Delivery
+}
+
+// Serve takes orders off the queue and runs handle for each, with workers
+// of them going at a time. T is what an order is decoded into. Serve does
+// not return: when the broker is lost, or was not there to begin with, it
+// tries again every 5 seconds.
+func Serve[T any](broker string, workers int, handle func(*T) error) {
+	c := make(chan job[T])
+	for i := range workers {
+		go listener(c, fmt.Sprintf("%d", i), handle)
+		time.Sleep(time.Microsecond * 20)
+	}
+	svipul.Logf("Started %d workers", workers)
+	for {
+		err := consume(broker, workers, c)
+		svipul.Logf("%s. Trying the broker again in %v.", err, reconnectDelay)
+		time.Sleep(reconnectDelay)
+	}
+}
+
+// listener runs the orders that come on c, and acks each one or puts it
+// back.
+func listener[T any](c <-chan job[T], name string, handle func(*T) error) {
+	svipul.Debugf("Starting listener %s...", name)
+	for order := range c {
+		now := time.Now()
+		err := handle(&order.order)
+		since := time.Since(now).Round(time.Millisecond * 10)
+		if err != nil {
+			requeue := true
+			if order.delivery.Redelivered {
+				requeue = false
+			}
+			svipul.Logf("[%2s]: %-15v FAIL %s: %s (requeue: %v)", name, &order.order, since.String(), err, requeue)
+			if requeue {
+				d := requeueDelay()
+				svipul.Debugf("Sleeping %v before NACK/requeue", d)
+				time.Sleep(d)
+			}
+			err2 := order.delivery.Nack(false, requeue)
+			if err2 != nil {
+				svipul.Logf("NAck failed: %s", err2)
+			}
+
+		} else {
+			svipul.Logf("[%2s]: %-15v OK %s", name, &order.order, since.String())
+			err2 := order.delivery.Ack(false)
+			if err2 != nil {
+				svipul.Logf("Ack failed: %s", err2)
+			}
+		}
+	}
+}
+
+// consume connects to the broker and hands orders to c until the connection
+// is lost or cannot be set up. It always returns an error.
+//
+// amqp091's own Recovery is not used: it keeps the Channel, so an ack for an
+// order taken before the loss would reach the new channel with a delivery tag
+// that channel never issued.
+func consume[T any](broker string, workers int, c chan<- job[T]) error {
+	q, err := Open(broker)
+	if err != nil {
+		return err
+	}
+	defer q.Close()
+	closed := q.ch.NotifyClose(make(chan *amqp.Error, 1))
+	err = q.ch.Qos(workers+1, 0, true)
+	if err != nil {
+		return fmt.Errorf("can't set qos: %w", err)
+	}
+
+	msgs, err := q.ch.Consume(
+		Name,  // queue
+		"",    // consumer
+		false, // auto-ack
+		false, // exclusive
+		false, // no-local
+		false, // no-wait
+		nil,   // args
+	)
+	if err != nil {
+		return fmt.Errorf("can't register consumer: %w", err)
+	}
+	svipul.Logf("Listening for orders")
+	feed(msgs, c)
+	// The library reports the reason before it closes msgs. There is none
+	// when only the consumer was cancelled, as when the queue is deleted.
+	select {
+	case reason := <-closed:
+		if reason != nil {
+			return fmt.Errorf("lost the broker: %w", reason)
+		}
+	default:
+	}
+	return errors.New("lost the broker: no more orders from the queue")
+}
+
+// feed decodes what comes on msgs and hands it to c, until msgs is closed.
+// What does not decode is rejected, and does not go back on the queue.
+func feed[T any](msgs <-chan amqp.Delivery, c chan<- job[T]) {
+	for d := range msgs {
+		order := job[T]{delivery: d}
+		err := json.Unmarshal(d.Body, &order.order)
+		if err != nil {
+			svipul.Logf("order json unmarshal: %s", err)
+			if err2 := d.Reject(false); err2 != nil {
+				svipul.Logf("Reject failed: %s", err2)
+			}
+			continue
+		}
+		c <- order
+	}
+}
