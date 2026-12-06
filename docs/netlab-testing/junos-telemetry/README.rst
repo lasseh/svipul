@@ -33,8 +33,9 @@ The files
     The worker's Skogul config. One ``SELECT snmp_interface(...)`` per
     interface (``dictsplit`` on the GetElements result), and a print
     sender. The three ``replace`` transformers map lab names to device
-    rows: ``clab-ml-16-r1`` to ``r1-snmp``, ``clab-ml-16-sw1`` to ``sw1``,
-    and ``192.168.16.101`` to ``r1``, the gNMI device, for check V5.
+    rows: ``clab-ml-16-r1`` and ``-r2`` to ``r1-snmp`` and ``r2-snmp``,
+    ``clab-ml-16-sw1`` to ``sw1``, and ``192.168.16.101`` to ``r1``, the
+    gNMI device, for check V5.
 
 ``lab.toml``
     Worker config. The connection string has no password; the worker
@@ -172,6 +173,13 @@ the device's own counters, ``show interfaces ge-0/0/* extensive |
 display json``, read just before and just after svipul polls. The load
 is ``load.sh``: Junos rapid pings over r1–r2 and r1–sw1, each bounded by
 a count. Run on 2026-12-06, 17:20 to 17:45 UTC.
+
+``compare.sh`` made every comparison, with the verdicts it has in
+2804837. Its output is in ``~/svipul/results/jt`` on c-lab-srv-1:
+``burst-*.txt`` for the known number of packets,
+``load-NN-<device>.txt`` for each poll under load, and ``load-all.tsv``
+with those 36 in one table. The self-check came later and its jq
+program is the same, line for line.
 
 Which CLI field is which column.
     On quiet up ports, where the two CLI reads were equal, the octets

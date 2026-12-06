@@ -10,7 +10,8 @@
 # its clock runs behind), so it is "older" when at or below the CLI.
 #
 # Every run first checks those verdicts on fixed values, one of them
-# wrong on purpose. With no arguments that is all it does.
+# wrong on purpose. With no arguments it does that, prints the usage
+# and exits 2; a failed check exits 1.
 #
 # Run from ~/svipul on c-lab-srv-1 with SSHPASS set to the nodes' admin
 # password, the worker running and nothing else posting orders, so the
