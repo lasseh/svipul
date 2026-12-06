@@ -1,0 +1,6 @@
+{
+	"target": "clab-ml-14-netops-router-1",
+	"mode": "Get",
+	"community": "wrong",
+	"oids": ["sysName.0"]
+}

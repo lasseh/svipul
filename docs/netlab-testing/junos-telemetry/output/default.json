@@ -1,0 +1,49 @@
+{
+  "handlers": {
+    "svipul": {
+      "parser": "skogul",
+      "transformers": ["now", "per_interface", "lab_alias", "lab_hostname", "lab_gnmi_device"],
+      "sender": "both"
+    }
+  },
+  "senders": {
+    "both": {
+      "type": "dupe",
+      "next": ["tsdb", "print"]
+    },
+    "tsdb": {
+      "type": "sql",
+      "driver": "postgres",
+      "connstr": "host=127.0.0.1 port=5432 dbname=telemetry user=svipul sslmode=disable",
+      "query": "SELECT snmp_interface(${timestamp}, ${metadata.target}, ${data.ifName}, ${data.ifAlias}, ${data.ifHighSpeed}, ${data.ifOperStatus}, ${data.ifHCInOctets}, ${data.ifHCOutOctets}, ${data.ifHCInUcastPkts}, ${data.ifHCOutUcastPkts}, ${data.ifHCInMulticastPkts}, ${data.ifHCOutMulticastPkts}, ${data.ifHCInBroadcastPkts}, ${data.ifHCOutBroadcastPkts}, ${data.ifInErrors}, ${data.ifOutErrors}, ${data.ifInDiscards}, ${data.ifOutDiscards})"
+    },
+    "print": {
+      "type": "print"
+    }
+  },
+  "transformers": {
+    "per_interface": {
+      "type": "dictsplit",
+      "field": [],
+      "metadataname": "ifIndex"
+    },
+    "lab_alias": {
+      "type": "replace",
+      "source": "target",
+      "regex": "^clab-ml-16-(r1|r2)$",
+      "replacement": "$1-snmp"
+    },
+    "lab_hostname": {
+      "type": "replace",
+      "source": "target",
+      "regex": "^clab-ml-16-",
+      "replacement": ""
+    },
+    "lab_gnmi_device": {
+      "type": "replace",
+      "source": "target",
+      "regex": "^192\\.168\\.16\\.101$",
+      "replacement": "r1"
+    }
+  }
+}

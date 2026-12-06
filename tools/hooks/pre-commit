@@ -1,0 +1,5 @@
+#!/bin/sh
+# Runs the gate before each commit. `make hooks` turns this on.
+# shortcut: checks the working tree, not only what is staged; stash
+# unstaged work first when the difference matters.
+exec make check

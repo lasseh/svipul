@@ -201,7 +201,12 @@ replaceable. Anything that needs knowledge of the wider system stays outside it.
   comments say plainly what is missing, uncertain or likely to change. Keep
   doing that: note shortcuts and doubts in a comment where they are, and do
   not present experimental behaviour as stable. 0.1.x promises no stability.
-  *Stated throughout.*
+  A test result in the docs names the run that showed it (the command, log
+  or query). What no run showed goes under "Not tested".
+  *Stated throughout. The rule for test results is ours, from 2026-12-06:
+  the write-ups of the netlab tests were corrected three times for saying
+  more than their runs showed (e2c84a1, 425e3ee, and 2804837 before it was
+  amended).*
 - **R21. The API is `docs/API.rst` plus the example orders.** A change to
   order fields, modes or result shape updates `docs/API.rst` and adds or
   updates an order under `docs/examples/orders/` in the same change. A release
@@ -213,7 +218,10 @@ replaceable. Anything that needs knowledge of the wider system stays outside it.
   (`docs/snmpd-testing/`; `make agenttest` does it in docker) and, where
   possible, real switch hardware. Host aliases fake many devices for lock
   testing. The gate is `make check` (tests under the race detector, gofmt,
-  vet, golangci-lint).
+  vet, golangci-lint, and docutils parsing every `.rst` file). `make hooks`
+  makes git run it before each commit. `.github/workflows/check.yml` is
+  there to run it on each push, and has not run yet: nothing has been
+  pushed since it was added.
   *Stated: `docs/examples/orders/README.rst`, `docs/snmpd-testing/README.rst`.*
 - **R23. Licence and headers stay.** LGPL-2.1, also for the fork. Every Go
   file carries the licence header with copyright and author; new files get
@@ -263,7 +271,10 @@ Codes are not reused. Fixed, and gone from the list:
   is the zero value of `Mode` (`snmp/snmp.go:320`) (R8).
 - **G7.** SNMP v2c on UDP/161 is hard-coded (`session/session.go:47-50`). The
   transport is fixed to `udp`, so the address family cannot be chosen per
-  order or per worker.
+  order or per worker. On the netlab lab (2026-12-06, T13 in
+  `docs/netlab-testing/README.rst`) a name with both addresses was polled
+  over IPv4: the static binary uses Go's own resolver, which puts IPv4 ahead
+  of ULA IPv6 (RFC 6724). An IPv6 literal works.
 
 G16 is a bug found on 2026-12-05, while the decoding moved into `smierte`.
 It is older than that move.
@@ -272,8 +283,11 @@ It is older than that move.
   type of `dot3adAggPortActorAdminState`) is sent on as hex without the names
   of its bits: `A0`, where BITS defined on the object itself give
   `80[pause(0)]` (R13). gosmi 0.4.4 reads such a type as an enum and drops
-  the numbers of the bits, so the names cannot be placed. Seen in a test with
-  a made-up value, not against a device.
+  the numbers of the bits, so the names cannot be placed. Seen on Junos on
+  2026-12-06 (T7): every build in the netlab lab sends
+  `lldpLocSysCapSupported` and `lldpLocSysCapEnabled`
+  (`LldpSystemCapabilitiesMap`) as the byte 0x28, bridge(2) and router(4),
+  and svipul sends `28`.
 
 G18 was found the same day, in the output of `make agenttest`.
 
@@ -281,11 +295,23 @@ G18 was found the same day, in the output of `make agenttest`.
   `result`) is sent once per OID when the output config has a `dictsplit`,
   as `docs/examples/output/default.json` does. Seen against snmpd: two OIDs
   give two copies of the metric (`simple-numeric`), 23 give 23
-  (`walk-no-mib`). `dictsplit` in Skogul 0.32.5, the newest, appends the
+  (`walk-no-mib`). On Junos a walk of `jnxOperatingTable` gives 150 copies,
+  348 on Evolved (T8). `dictsplit` in Skogul 0.32.5, the newest, appends the
   whole metric for every value that is not a dictionary
   (`transformer/split.go:165-168`). The worker hands over one metric and
   cannot undo this (R14). It takes a change in Skogul, or an output config
   without `dictsplit` for such orders.
+
+G19 was found on 2026-12-06, against Junos in the netlab lab (T7).
+
+- **G19.** An OCTET STRING whose type has no DISPLAY-HINT is sent on as a
+  string of its bytes (`smierte/smierte.go`, `Node.Value`). JSON replaces
+  each byte that is not UTF-8 with U+FFFD, so the value is lost:
+  `lldpRemChassisId` (`LldpChassisId`) holds a MAC address as six bytes and
+  arrives as `,k` and U+FFFD characters (R13). kly's comment there doubts
+  the string form already; it is there for text such as
+  `hrSWInstalledName`, which is valid UTF-8, so a fix can tell the two
+  apart.
 
 ## Decisions
 

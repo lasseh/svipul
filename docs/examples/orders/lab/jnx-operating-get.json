@@ -1,0 +1,5 @@
+{
+	"target": "clab-ml-14-netops-router-1",
+	"mode": "Get",
+	"oids": ["jnxOperatingDescr.9.1.0.0", "jnxOperatingCPU.9.1.0.0", "jnxOperatingTemp.9.1.0.0", "jnxOperatingBuffer.9.1.0.0"]
+}
