@@ -492,7 +492,8 @@ T15 Pass on InfluxDB v2.10.1
 
 	This said until 2026-12-06 that the tag holds the ifIndex. The run
 	listed the tag keys, not their values, so it did not show that. The
-	example output's ``dictsplit`` makes the tag from the key of each row
-	of the result. In ``make agenttest`` that is the name for a
-	GetElements order (``eth0``) and the index for a walk without a key
-	(``1``). The tag was not read back on Junos.
+	example output's ``dictsplit`` makes the tag from each top-level key
+	of the result's data. In ``make agenttest`` that is the name for a
+	GetElements order (``eth0``), the index for a walk without a key
+	(``1``) and ``0`` for a GET of ``sysName.0``. Nobody has read the
+	tag's values back from the lab's InfluxDB.
