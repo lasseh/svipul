@@ -4,8 +4,8 @@
 
 Broker="amqp://svipul:svipul@127.0.0.1:5672/"
 
-# The community svipul-snmp.j2 configures. Step 2 of the README may show
-# that Junos wants it as mgmt_junos@svipul-lab.
+# The community svipul-snmp.j2 configures. mgmt_junos@svipul-lab answers
+# too, but with the management instance's interfaces only (README, step 2).
 DefaultCommunity="svipul-lab"
 
 OutputConfig="docs/examples/output"

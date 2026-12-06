@@ -4,9 +4,9 @@
 # every lab on c-lab-srv-1 (192.168.<id>.0/24, fd00:df:1ab:<id>::/64),
 # which exist only on that server.
 #
-# Not yet tried on a node (2026-12-06). Step 2 of
-# docs/netlab-testing/README.rst finds out whether a client sends
-# svipul-lab or mgmt_junos@svipul-lab, on each build.
+# On 2026-12-06 all four builds of lab 14 answered a client that sends
+# plain svipul-lab with the whole device (docs/netlab-testing/README.rst,
+# step 2).
 snmp {
     community svipul-lab {
         authorization read-only;

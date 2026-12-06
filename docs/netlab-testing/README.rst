@@ -11,9 +11,7 @@ Timings from these labs are not the evidence R8 asks for before request
 sizes change. The EX3300 orders in ``docs/examples/orders/ex`` are still
 needed for that.
 
-Nothing on this page has been run yet (2026-12-06). Step 2 finds out which
-SNMP configuration the nodes answer to. Correct this page with what it
-shows.
+Everything on this page was run on 2026-12-06. The results are at the end.
 
 The lab server
 ==============
@@ -54,8 +52,13 @@ vjunos-switch   26.2R1.7      switch-1, -2, -3        104, 109, 110
   collector uses it. The same template works there.
 - The netlab role's README lists a vJunos 26.2 fault: an fxp0 that stops
   sending. On 2026-12-06 one SSH login to netops-router-3 timed out while
-  ``netlab connect`` to it worked. When a node stops answering during a
+  ``netlab connect`` to it worked, and the first two SNMP requests to
+  netops-router-4 got no answer. When a node stops answering during a
   test, check it with ``snmpget`` before blaming svipul.
+- Only the vPTX nodes (evo-1, evo-2) answer on their IPv6 management
+  address. To the vjunos-router and vjunos-switch nodes, ping and SNMP
+  over IPv6 time out from the server, although fxp0 has the address. IPv6
+  tests use netops-evo-1, ``fd00:df:1ab:14::8``.
 
 Step 1: svipul on the server
 ============================
@@ -64,7 +67,7 @@ The server has Docker but no Go. Build on your machine, from the top of
 this repository, and copy only what the worker reads::
 
 	GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -o netlab-bin/ ./cmd/svipul-snmp ./cmd/svipul-addjob
-	rsync -aR --delete mibs docs netlab-bin netlab@c-lab-srv-1.netops.vegvesen.no:svipul/
+	rsync -a --delete mibs docs netlab-bin netlab@c-lab-srv-1.netops.vegvesen.no:svipul/
 
 ``GOARCH`` matters: on an ARM Mac, ``GOOS=linux`` alone gives arm64.
 
@@ -82,35 +85,37 @@ Step 2: SNMP on the nodes
 
 ``svipul-snmp.j2`` next to this page is a netlab custom configuration. It
 sets a read-only v2c community, ``svipul-lab``, answered in ``mgmt_junos``
-to clients on the lab management networks. Junos documents
-``routing-instance`` under a community, and ``routing-instance-access``,
-for this case. What it does not settle is whether a client then sends
-``svipul-lab`` or ``mgmt_junos@svipul-lab``. This step finds that out, on
-each build.
+to clients on the lab management networks, with ``routing-instance``
+under the community and ``routing-instance-access``, as Junos documents
+for this case.
 
-Start with one node::
+All four builds answer the plain ``svipul-lab`` with the whole device:
+every interface, BGP peer and LLDP neighbour. ``mgmt_junos@svipul-lab``
+answers too, but with the view of that instance only: fxp0 and fxp0.0 in
+ifTable, and ``mgmt_junos@`` in front of sysName. svipul uses the plain
+form, as ``lab.toml`` sets it.
+
+Start with one node, and check that the config landed before blaming the
+community::
 
 	cd /opt/netlab/labs/netops-lab
 	cp ~/svipul/docs/netlab-testing/svipul-snmp.j2 .
 	netlab config svipul-snmp.j2 --limit netops-router-1
+	netlab connect -q netops-router-1 show configuration snmp
 	snmp snmpget -v2c -c svipul-lab 192.168.14.101 .1.3.6.1.2.1.1.5.0
-	snmp snmpget -v2c -c mgmt_junos@svipul-lab 192.168.14.101 .1.3.6.1.2.1.1.5.0
-	grep netops-router-1 /etc/hosts
-	snmp snmpget -v2c -c svipul-lab 'udp6:[fd00:df:1ab:14::3]' .1.3.6.1.2.1.1.5.0
 
-The last command takes the IPv6 address that ``grep`` prints. If neither
-form answers, check ``show snmp statistics`` on the node (``netlab connect
-netops-router-1``). Then try the community with ``clients`` directly under
-it, without the ``routing-instance`` block.
+If it does not answer, check ``show snmp statistics`` on the node
+(``netlab connect netops-router-1``). Then one node of each other build
+(``--limit netops-router-3,netops-evo-1,netops-switch-1``), then all nodes
+(no ``--limit``). IPv6 works on the vPTX nodes only::
 
-Repeat on one node of each other build (``--limit netops-router-3``,
-``netops-evo-1``, ``netops-switch-1``), then all nodes (no ``--limit``).
-Write down here which form each build takes. If it is
-``mgmt_junos@svipul-lab``, set that in ``lab.toml``.
+	snmp snmpget -v2c -c svipul-lab 'udp6:[fd00:df:1ab:14::8]' .1.3.6.1.2.1.1.5.0
 
 ``netlab config`` does not last past ``netlab down``. To keep it, add
 ``svipul-snmp`` to each node's ``config:`` list in ``topology.yml``, next
-to ``lab-logins``.
+to ``lab-logins``. That file is kept by hand: the netlab role never writes
+under ``/opt/netlab/labs``. It was not changed on 2026-12-06, so the
+community is gone after the next ``netlab down``.
 
 To remove it from a node, log in with ``netlab connect <node>`` and run::
 
@@ -129,29 +134,30 @@ RabbitMQ in Docker, published on the loopback only. Port 5672 was free on
 		-e RABBITMQ_DEFAULT_USER=svipul -e RABBITMQ_DEFAULT_PASS=svipul \
 		rabbitmq:alpine
 
-The worker runs as a plain process, so it resolves the ``clab-ml-*`` names
-from the server's ``/etc/hosts`` and reaches the management bridges::
+Wait for ``Server startup complete`` in ``docker logs svipul-rabbitmq``
+(a few seconds). The worker runs as a plain process, so it resolves the
+``clab-ml-*`` names from the server's ``/etc/hosts`` and reaches the
+management bridges. Run it in tmux, so it outlives the SSH session::
 
 	cd ~/svipul
-	./netlab-bin/svipul-snmp -f docs/netlab-testing/lab.toml >out.json 2>worker.log
+	tmux new-session -d -s svipul-worker \
+		"./netlab-bin/svipul-snmp -f docs/netlab-testing/lab.toml >>out.json 2>>worker.log"
 
-From a second session, post an order and read the result::
+The orders for the tests below are in ``docs/examples/orders/lab/``, all
+aimed at netops-router-1 (R21). ``run.sh`` next to this page posts one of
+them, aimed at the targets you name, waits until each has ended, and
+saves what the worker logged and sent to ``results/<order>.log`` and
+``.json``::
 
-	cat >/tmp/get.json <<'EOF'
-	{
-		"target": "clab-ml-14-netops-router-1",
-		"mode": "Get",
-		"oids": ["sysName.0", "sysDescr.0", "sysObjectID.0"]
-	}
-	EOF
 	cd ~/svipul
-	./netlab-bin/svipul-addjob -broker amqp://svipul:svipul@127.0.0.1:5672/ /tmp/get.json
-	grep -E ' (OK|FAIL) ' worker.log
-	tail -n 1 out.json
+	docs/netlab-testing/run.sh get-system
+	docs/netlab-testing/run.sh elements clab-ml-14-netops-router-1 clab-ml-14-netops-router-3 \
+		clab-ml-14-netops-evo-1 clab-ml-14-netops-switch-1
+	jq -c '.metrics[] | [.metadata.target, .data.ifName, .data.ifOperStatus]' results/elements.json
 
-``svipul-addjob -sleep 60s <orders>`` posts the same orders every minute.
-That is the shell scheduler of R4. Orders written for the tests below go in
-``docs/examples/orders/lab/`` (R21).
+Do not truncate ``out.json`` or ``worker.log`` while the worker runs: it
+keeps writing at its old offset. ``svipul-addjob -sleep 60s <orders>``
+posts the same orders every minute. That is the shell scheduler of R4.
 
 To stop, press Ctrl-C in the worker's session and run
 ``docker stop svipul-rabbitmq``. ``--rm`` removes the container.
@@ -163,7 +169,14 @@ Run each order on one node of each build: netops-router-1, -router-3,
 -evo-1 and -switch-1. Check the result against ``snmp snmpwalk`` (or
 ``snmpget``) for the same OIDs: the same rows and the same values, apart
 from counters that moved. The codes below are for referring to the tests.
-Each test names the ADR rule or known gap it checks.
+Each test names the ADR rule or known gap it checks, and the order in
+``docs/examples/orders/lab/`` it uses.
+
+The net-snmp image has the standard MIBs of alpine, which lack BGP4-MIB,
+LLDP-MIB and Juniper's: give net-snmp numeric OIDs for those. With
+``-Oq`` it prints enums without their number (``up``, where svipul sends
+``up(1)``) and MAC octets without a leading zero (``2:a``); remove both
+differences before a ``diff``.
 
 Correctness: what only a real Junos agent shows.
 
@@ -172,20 +185,22 @@ T1 Get
 	then by numeric OID, then with ``"result"`` set to ``Resolve`` and to
 	``OID``. Passes when the values match snmpget, names come back as names
 	and numbers as numbers (R10), and sysObjectID is the numeric text under
-	``.1.3.6.1.4.1.2636`` (G15).
+	``.1.3.6.1.4.1.2636`` (G15). Orders ``get-system``,
+	``get-system-numeric``, ``get-system-oid``,
+	``get-system-numeric-resolve``.
 
 T2 Walk
 	ifTable and ifXTable. Passes when the ifIndex rows are the ones
 	snmpwalk returns and the order ends OK. Record the run time and row
-	count for each build.
+	count for each build. Order ``walk-if``.
 
 T3 GetElements on Junos interface names
 	The OID list of ``docs/examples/orders/ex/elements.json``, with the
 	physical pattern ``^(ge|xe|et)-[0-9]+/[0-9]+/[0-9]+$``, then the
-	logical pattern ``\.[0-9]+$``. Passes when the elements are those
-	``show interfaces terse`` lists for the pattern, ifOperStatus reads
-	``up(1)``, ifPhysAddress is a MAC address and the counters are numbers
-	(R13).
+	logical one, the same with ``\.[0-9]+`` before the ``$``. Passes when
+	the elements and values are those snmpwalk gives for the pattern,
+	ifPhysAddress is a MAC address and the counters are numbers (R13).
+	Orders ``elements``, ``elements-logical``.
 
 T4 The interface map
 	The same GetElements order twice within MaxMapAge: the second does not
@@ -193,40 +208,72 @@ T4 The interface map
 	``docs/API.rst`` describes them. Then add a unit to a port the node
 	does not use, and run the order with a pattern that matches it. Passes
 	when the new unit is missing until ClearMap or MaxMapAge, then present
-	(R15). Delete the unit afterwards.
+	(R15). Delete the unit afterwards. Orders ``elements-logical``,
+	``build-map``, ``clear-map``. ge-0/0/11 on netops-router-1 has no
+	config; two netlab templates add and remove its unit 0::
+
+		interfaces {
+		    ge-0/0/11 {
+		        unit 0 {
+		            description svipul-t4;
+		            family inet;
+		        }
+		    }
+		}
+
+		interfaces {
+		    ge-0/0/11 {
+		        delete: unit 0;
+		    }
+		}
+
+	``netlab config <file> --limit netops-router-1`` applies each one.
 
 T5 Elements that match nothing
 	``"elements": ["^nosuch-"]``. Today this fails as "GET for 0 nodes" and
 	is requeued (G5). Passes when the run shows that on Junos, or the fixed
-	behaviour once G5 is fixed.
+	behaviour once G5 is fixed. Order ``elements-nomatch``.
 
 T6 A key other than ifName
 	bgpPeerState, bgpPeerFsmEstablishedTime and bgpPeerInUpdates with
 	``"key": "bgpPeerRemoteAddr"`` and ``"elements": [".*"]``: the index is
 	an IP address. Passes with one element per iBGP peer in
-	``show bgp summary``, in state ``established(6)``.
+	``show bgp summary``, in state ``established(6)``. Order
+	``bgp-peers``; net-snmp reads bgpPeerState as
+	``.1.3.6.1.2.1.15.3.1.2``.
 
 T7 BITS from a textual convention (G16)
 	lldpLocSysCapSupported and lldpLocSysCapEnabled
 	(LldpSystemCapabilitiesMap), and a walk of lldpRemTable. G16 was only
 	seen with a made-up value. This records what Junos sends and what
-	svipul makes of it, next to the bit names snmpget prints.
+	svipul makes of it. Orders ``lldp-caps``, ``walk-lldp-rem``; net-snmp
+	reads the two as ``.1.0.8802.1.1.2.1.3.5.0`` and ``.6.0``, and the
+	table as ``.1.0.8802.1.1.2.1.4.1``.
 
 T8 Juniper OIDs without a MIB (G17, G18)
 	Walk ``.1.3.6.1.4.1.2636.3.1.13.1`` (jnxOperatingTable) with
 	``"result": "OID"``. Passes when every value is below that OID (G17).
 	Count the copies of the metric in ``out.json``: with the default
-	output's ``dictsplit`` there is one per OID while G18 stands.
+	output's ``dictsplit`` there is one per OID while G18 stands. Order
+	``walk-jnx-operating``.
 
 T9 Juniper's own MIBs
-	Download Juniper's MIB package for 26.2, put its directory in
-	``MibPaths`` and add JUNIPER-SMI and JUNIPER-MIB to ``MibModules`` in a
-	copy of ``lab.toml``. MibModules replaces the default list, so copy that
-	list from ``config.go`` first. Then Get jnxOperatingCPU and
+	Juniper's MIB package, put its directory in ``MibPaths`` and add
+	JUNIPER-SMI and JUNIPER-MIB to ``MibModules`` in a copy of
+	``lab.toml``. MibModules replaces the default list, so copy that list
+	from ``config.go`` first. No URL for a 26.2 package was found on
+	2026-12-06; the 23.4 one is public and has the same jnxOperatingTable::
+
+		https://www.juniper.net/documentation/software/junos/junos234/juniper-mibs-23.4R1.10.zip
+
+	gosmi finds a module by file name, so take
+	``JuniperMibs/mib-jnx-smi.txt`` and ``mib-jnx-chassis.txt`` out of it
+	as ``JUNIPER-SMI`` and ``JUNIPER-MIB``. Then Get jnxOperatingCPU and
 	jnxOperatingTemp by name, and GetElements on the jnxOperatingTable with
 	``"key": "jnxOperatingDescr"``, whose index has four parts. Passes when
 	the worker starts, which means gosmi parsed the files, and the names
-	resolve to the values T8 returned.
+	resolve to the values T8 returned. Orders ``jnx-operating-get``,
+	``jnx-operating-elements``.
 
 Behaviour: load, failures and the rules that protect devices.
 
@@ -236,42 +283,163 @@ T10 The host lock (R6)
 	never overlap: one runs, the others fail with "target still locked" and
 	are requeued once, 1 to 10 s later (R7). A requeued order runs if the
 	lock is free by then, and is dropped if not. Then post it
-	once each under three names of one node: the clab name, its IPv4
-	address and its IPv6 address. All three run at once. That is expected,
-	because the lock is keyed on the target string; it is why an issuer
-	uses one name per device.
+	once each under three names of netops-evo-1: the clab name,
+	192.168.14.102 and fd00:df:1ab:14::8. All three run at once. That is
+	expected, because the lock is keyed on the target string; it is why an
+	issuer uses one name per device. Order ``walk-if``.
 
 T11 All nodes at once
 	One T3 order per node, all ten posted together, with the default ten
-	workers. Passes when all ten are OK and the total time is close to the
-	slowest node rather than the sum. Record the time per build.
+	workers: first after a ClearMap on each, then again with the maps
+	cached. Passes when all ten are OK and the total time is close to the
+	slowest node rather than the sum. Record the time per build. Orders
+	``clear-map``, ``elements``.
 
 T12 Failures
 	A target with no node behind it (192.168.14.200), and netops-router-1
 	with ``"community": "wrong"``. Passes when each one fails after the
 	session timeout (3 s, one retry, exponential), is requeued once after
 	1 to 10 s, then dropped (R7), and when neither ``worker.log`` nor
-	``out.json`` shows the community (R12, R18). If step 2 found the
-	``mgmt_junos@`` form, check that form too.
+	``out.json`` shows the community (R12, R18). Orders
+	``get-unreachable``, ``get-wrong-community``.
 
 T13 IPv6 (G7)
-	Get on a node's IPv6 address, then on its clab name, which has both
-	addresses. Passes when the literal works or fails with a clear error.
-	For the name, record which family the request used
+	Get on netops-evo-1's IPv6 address, then on its clab name, which has
+	both addresses. Passes when the literal works or fails with a clear
+	error. For the name, record which family the request used
 	(``sudo tcpdump -ni nl_mgmt_14 udp port 161``). G7 says the family
-	cannot be chosen; this shows which one is used.
+	cannot be chosen; this shows which one is used. Order ``get-system``.
 
 T14 Soak
-	``svipul-addjob -sleep 60s`` with one T3 order per node, for two hours.
-	Passes with no FAIL except from a node that fails snmpget too, worker
-	memory (``ps -o rss``) flat after the first MaxMapAge, and each map
-	rebuilt once per MaxMapAge (debug log).
-
-Output: only once the production target is confirmed.
+	``svipul-addjob -sleep 60s`` with one T3 order per node, for two hours,
+	in tmux under ``timeout 2h``, with the worker's RSS written down once a
+	minute in another. Passes with no FAIL except from a node that fails
+	snmpget too, worker memory (``ps -o rss``) flat after the first
+	MaxMapAge, and each map rebuilt once per MaxMapAge (debug log).
 
 T15 InfluxDB end to end
-	An output config with Skogul's InfluxDB sender, writing to
-	``influxdb:latest`` on the server, then the T3 and T14 orders. Passes
-	when the Counter64 counters are stored. Skogul writes unsigned values
-	with a ``u`` suffix, which InfluxDB 2 accepts and 1.x rejects, so this
-	is worth running only against the major production uses.
+	``output-influx/`` next to this page sends to both InfluxDB and stdout.
+	Start InfluxDB with the org, bucket and token it expects, and the
+	worker with a copy of ``lab.toml`` whose ``OutputConfig`` is
+	``docs/netlab-testing/output-influx``::
+
+		docker run -d --rm --name svipul-influxdb -p 127.0.0.1:8086:8086 \
+			-e DOCKER_INFLUXDB_INIT_MODE=setup \
+			-e DOCKER_INFLUXDB_INIT_USERNAME=svipul \
+			-e DOCKER_INFLUXDB_INIT_PASSWORD=svipul-lab \
+			-e DOCKER_INFLUXDB_INIT_ORG=svipul \
+			-e DOCKER_INFLUXDB_INIT_BUCKET=svipul \
+			-e DOCKER_INFLUXDB_INIT_ADMIN_TOKEN=svipul-lab-token \
+			influxdb:latest
+
+	Then the T3 and T14 orders. Passes when the Counter64 counters are
+	stored. Skogul writes unsigned values with a ``u`` suffix, which
+	InfluxDB 2 accepts and 1.x rejects, so the result holds only for the
+	major ``influxdb:latest`` was that day; production's is not confirmed.
+
+Results, 2026-12-06
+===================
+
+svipul at e2c84a1, on lab 14 with the community on all ten nodes, the
+default ``lab.toml`` (ten workers, MaxMapAge 1h) and RabbitMQ 4.4.1.
+
+T1 Pass on all four builds
+	The values match snmpget. sysObjectID is ``.1.3.6.1.4.1.2636.1.1.1.2.108``
+	on both router builds, ``.555`` on vPTX and ``.102`` on the switch. The
+	two orders keyed on OIDs sent four copies of the metric each (G18).
+
+T2 Pass
+	The same ifIndex rows and number of values as snmpwalk:
+
+	============ ==== ====== ========
+	Build        Rows Values Run time
+	============ ==== ====== ========
+	router 26.2  67   2747   470 ms
+	router 23.4  66   2706   440 ms
+	vPTX 26.2    46   1886   450 ms
+	switch 26.2  60   2460   430 ms
+	============ ==== ====== ========
+
+T3 Pass
+	Twelve physical and twelve logical interfaces on each build. All ten
+	columns compared (name, both statuses, speed, type, MAC, descr, alias,
+	ifInErrors, ifOutQLen) equal net-snmp's once the formats are made the
+	same. 40 to 70 ms with the map built in the run, 20 to 30 ms without.
+
+T4 Pass
+	The second order did not walk ifName. A new unit, ge-0/0/11.0 (ifIndex
+	561), was missing while the map was cached and present after ClearMap
+	and BuildMap. Junos removed ge-0/0/11.16386 when unit 0 was added, so
+	there were still twelve. With the unit deleted again and the map stale,
+	the 17 OIDs of index 561 came back NoSuchInstance, were logged and
+	skipped, and the order was OK with eleven; ge-0/0/11.16386, now index
+	551, was missing until the map was rebuilt.
+
+T5 As G5 says
+	"refusing to carry out GET for 0 nodes", requeued after 3 s, dropped.
+
+T6 Pass
+	Nine peers on each node, all ``established(6)``, the set snmpwalk and
+	``show bgp summary`` give. bgpPeerFsmEstablishedTime is 2079260 s, the
+	3w3d 1:34 the CLI shows.
+
+T7 G16 seen on a device, and a new gap (G19)
+	Every build sends one byte, 0x28, for both capability objects: bridge(2)
+	and router(4). svipul sends ``"28"``. lldpRemTable has the rows and
+	values snmpwalk gives (nine neighbours on router-1, two on the
+	others), but lldpRemChassisId, a MAC address in an LldpChassisId,
+	which has no DISPLAY-HINT, arrives in the JSON as ``,k`` and U+FFFD
+	characters: the bytes are lost (G19).
+
+T8 Pass for G17, G18 at scale
+	150 OIDs on the router and switch builds and 348 on vPTX, all under
+	the requested OID and the same set snmpwalk gives. Each order sent one
+	copy of the metric per OID: 150 and 348 copies.
+
+T9 Pass
+	With the 23.4R1.10 JUNIPER-SMI and JUNIPER-MIB the worker started and
+	the names resolved with the four-part index (``9.1.0.0`` is Routing
+	Engine 0). GetElements keyed on jnxOperatingDescr found Routing Engine 0
+	and the FPC on every build. Buffer and temperature equal net-snmp's; CPU
+	moves between reads.
+
+T10 Pass
+	Of five walks of router-1, one ran and four failed "target still
+	locked" and were requeued after 1, 1, 3 and 6 s. The runs started at
+	:28, :29, :31 and :34, half a second each, never at once. Two requeued
+	orders came back in the same second: one ran, the other found the lock
+	taken and was dropped. The three names of evo-1 ran in the same second,
+	650 to 690 ms each against 450 ms alone.
+
+T11 Pass, with one blip
+	With the maps cleared, nine nodes were OK in 50 to 160 ms. router-4's
+	map build got no answer to its GetBulk or the retry (9 s), was requeued
+	after 3 s and was OK in 60 ms: 12.6 s for all ten. Those requests never
+	reached its agent (84 packets in, 84 out, no drops), five more cold runs
+	were OK in 40 to 50 ms, and the other nodes polled for the first time
+	had no such trouble. With the maps cached, all ten were OK in 20 to
+	50 ms, 1.0 s in all.
+
+T12 Pass
+	Each attempt took 9 s (3 s, then 6 s), was requeued once, after 10 and
+	4 s, then dropped: 28 s from post to drop, near ``svipul-addjob``'s
+	30 s TTL. A failing order holds its worker for the attempt and the
+	sleep before the requeue. A wrong community looks like a dead host:
+	Junos does not answer it. Neither community appears in ``worker.log``
+	or ``out.json``.
+
+T13 Pass
+	The IPv6 literal works on evo-1. For a clab name svipul used IPv4, on
+	evo-1 and router-1 both, although ``getent ahosts`` lists the IPv6
+	address first: the static binary uses Go's own resolver, whose RFC 6724
+	order puts IPv4 ahead of ULA IPv6 (``fd00::/8``). On this lab a name
+	with both addresses means IPv4 (G7).
+
+T15 Pass on InfluxDB v2.10.1
+	That was ``influxdb:latest`` that day. Twelve ifHCInOctets points per
+	node from T3; the Counter64, Counter32 and Gauge32 values are stored as
+	``unsignedLong``, the rest as strings. The tags are ``target`` and
+	``ifName``, but the example output's ``dictsplit`` puts the ifIndex in
+	that tag, while the data has a string field ``ifName`` with the name.
+	InfluxDB 2 keeps both; 3.x is said to refuse a name used for a tag and
+	a field. Production's major is still not confirmed.
