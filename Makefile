@@ -84,7 +84,15 @@ clean:
 	@rm -f svipul-snmp.1 svipul-addjob.1
 	@rm -rf agenttest
 
-check: test fmtcheck vet lint
+check: test fmtcheck vet lint doccheck
+
+doccheck:
+	@echo 📖 Parsing the reStructuredText docs
+	@git ls-files '*.rst' | while read -r f; do docutils --halt=warning "$$f" >/dev/null || exit 1; done
+
+hooks:
+	@echo 🪝 Running make check before each commit from now on
+	@git config core.hooksPath tools/hooks
 
 lint:
 	@echo 🧹 Linting
@@ -147,4 +155,4 @@ fix:
 
 FORCE:
 
-.PHONY: clean test bench help install rpm release upgrade tidy vulncheck fix lint build agenttest
+.PHONY: clean test bench help install rpm release upgrade tidy vulncheck fix lint build agenttest doccheck hooks

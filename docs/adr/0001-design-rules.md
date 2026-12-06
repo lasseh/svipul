@@ -212,7 +212,8 @@ replaceable. Anything that needs knowledge of the wider system stays outside it.
   (`docs/snmpd-testing/`; `make agenttest` does it in docker) and, where
   possible, real switch hardware. Host aliases fake many devices for lock
   testing. The gate is `make check` (tests under the race detector, gofmt,
-  vet, golangci-lint).
+  vet, golangci-lint, and docutils parsing every `.rst` file). `make hooks`
+  runs it before each commit, and `.github/workflows/check.yml` on each push.
   *Stated: `docs/examples/orders/README.rst`, `docs/snmpd-testing/README.rst`.*
 - **R23. Licence and headers stay.** LGPL-2.1, also for the fork. Every Go
   file carries the licence header with copyright and author; new files get
