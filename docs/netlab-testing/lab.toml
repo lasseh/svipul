@@ -1,0 +1,14 @@
+# svipul-snmp config for the netlab lab server, see README.rst next to
+# this file. Run the worker from the top of the svipul tree, so the
+# relative paths resolve.
+
+Broker="amqp://svipul:svipul@127.0.0.1:5672/"
+
+# The community svipul-snmp.j2 configures. Step 2 of the README may show
+# that Junos wants it as mgmt_junos@svipul-lab.
+DefaultCommunity="svipul-lab"
+
+OutputConfig="docs/examples/output"
+
+# The map tests (T4, T14) read the debug log.
+Debug=true

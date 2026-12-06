@@ -1,0 +1,21 @@
+# netlab custom configuration svipul-snmp: a read-only SNMPv2c community
+# for svipul, answered in mgmt_junos, where vrnetlab puts the management
+# port on every vJunos image. clients covers the management networks of
+# every lab on c-lab-srv-1 (192.168.<id>.0/24, fd00:df:1ab:<id>::/64),
+# which exist only on that server.
+#
+# Not yet tried on a node (2026-12-06). Step 2 of
+# docs/netlab-testing/README.rst finds out whether a client sends
+# svipul-lab or mgmt_junos@svipul-lab, on each build.
+snmp {
+    community svipul-lab {
+        authorization read-only;
+        routing-instance mgmt_junos {
+            clients {
+                192.168.0.0/16;
+                fd00:df:1ab::/48;
+            }
+        }
+    }
+    routing-instance-access;
+}
