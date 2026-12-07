@@ -94,6 +94,14 @@ is not retried: the worker waited 9 seconds or more to find that out, and a
 second attempt would keep the requests for other devices waiting as long
 again.
 
+A device that gives no answer still holds one of the worker's listeners
+for those 9 seconds. That sets how many such devices one round of orders
+can have: about three for each listener within an order's 30 seconds,
+so about 30 with the default ``Workers=10``. Measured with 31, the orders
+for the devices that did answer ran 27 seconds after they were posted.
+Past that they expire before a listener is free. More ``Workers`` or
+more worker processes raise the number.
+
 An order is expressed as a JSON object.
 
 All possible fields in an order are::
