@@ -75,7 +75,9 @@ func Init(inmodules, paths []string) error {
 	for _, module := range inmodules {
 		moduleName, err := gosmi.LoadModule(module)
 		if err != nil {
-			return fmt.Errorf("module load for %s failed: %w", moduleName, err)
+			// gosmi drops a path that does not exist without a word, so
+			// name the paths: a wrong MibPaths looks like a missing module.
+			return fmt.Errorf("module load for %s failed (MibPaths %v): %w", module, paths, err)
 		}
 		modules = append(modules, moduleName)
 		loaded++

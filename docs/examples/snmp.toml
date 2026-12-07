@@ -15,8 +15,11 @@
 # Broker		 string, the url for the AMQP/RabbitMQ queue
 #Broker="amqp://guest:guest@localhost:5672/"
 
-# MibPaths         []string, list of paths where to look for mibs.
-#MibPaths=["mibs/modules"]
+# MibPaths         []string, list of paths where to look for mibs. A path
+# that does not exist is skipped. The default is the checkout's copy, then
+# where the RPM and `make install PREFIX=/usr` put it. With another PREFIX,
+# set it to PREFIX/share/svipul/mibs.
+#MibPaths=["mibs/modules", "/usr/share/svipul/mibs"]
 
 # MibModules       []string, list of individual modules to load
 #MibModules = ["LONG LIST OF DEFAULT MIBS"]

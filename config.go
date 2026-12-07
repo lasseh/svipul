@@ -48,11 +48,12 @@ var Config = conf{
 	DefaultCommunity: "public",
 	Workers:          10,
 	Debug:            false,
-	MibPaths:         []string{"mibs/modules"},
-	MaxMapAge:        time.Second * 3600,
-	IPv6First:        true,
-	Broker:           "amqp://guest:guest@localhost:5672/",
-	OutputConfig:     "/etc/svipul/output.d/",
+	// The checkout's copy, then where `make install PREFIX=/usr` puts it.
+	MibPaths:     []string{"mibs/modules", "/usr/share/svipul/mibs"},
+	MaxMapAge:    time.Second * 3600,
+	IPv6First:    true,
+	Broker:       "amqp://guest:guest@localhost:5672/",
+	OutputConfig: "/etc/svipul/output.d/",
 	MibModules: []string{
 		"ADSL-LINE-MIB",
 		"ADSL-TC-MIB",
