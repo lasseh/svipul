@@ -450,7 +450,10 @@ in `GLOSSARY.md` since the same day.
   listener for 9 s more, after the 1–10 s sleep, for the same result. The
   next order repairs a missed poll (R7). Every other failure is requeued
   once as before: a target that is locked, an agent that answers with an
-  error, a walk that stops after its first answer. The cost: a target
+  error, a walk that stops after its first answer. "No answer" is any
+  failed request on a session nothing has answered on yet
+  (`session.ErrNoAnswer`), so a request the worker could not send counts
+  too. The cost: a target
   that misses one request and would have answered the next loses that
   sample, where it was only late before (L3 in
   `docs/netlab-testing/README.rst` saw two such on Junos 23.4).
