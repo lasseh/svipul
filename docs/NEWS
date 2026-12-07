@@ -20,6 +20,12 @@ Before upgrading:
   start without that file. ``-broker`` is gone: it put the password on
   the command line. With no order file it now stops before
   connecting; it connected and published nothing.
+- The MIBs are read by gomib, as gosmi has had no release since 2022
+  (G16). Some values change with it: a ``2x`` display hint has four
+  digits in each group, ``0e00:65ff`` where it was ``e00:65ff`` (D17),
+  the 802.1X objects of IEEE8021-PAE-MIB have their names, and an
+  InetAddress that is neither 4 nor 16 bytes is hex. Juniper's MIB
+  files load as they come, without copies named after the module.
 
 Fixes:
 
@@ -32,8 +38,9 @@ Fixes:
   of the last column an agent has failed on EndOfMibView (G14). A walk
   of an OID no MIB covers started at its nearest known parent (G17).
 - OBJECT IDENTIFIER values are sent as their numeric text (G15), BITS
-  from a textual convention as hex (G16), and an OCTET STRING that is
-  not text as hex (G19). They were blank or garbled.
+  from a textual convention as hex with the names of the bits that are
+  set, ``28[bridge(2) router(4)]`` (G16), an OCTET STRING that is not
+  text as hex (G19), and a NULL as null. They were blank or garbled.
 - An invalid element pattern fails the order. A GetElements order whose
   elements match nothing is done, and nothing is sent (G5).
 - A result that cannot be sent no longer fails its order, so the device
