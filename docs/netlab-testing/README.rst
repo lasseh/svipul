@@ -431,10 +431,13 @@ T10 Pass
 T11 Pass, with one blip
 	With the maps cleared, nine nodes were OK in 50 to 160 ms. router-4's
 	map build got no answer to its GetBulk or the retry (9 s), was requeued
-	after 3 s and was OK in 60 ms: 12.6 s for all ten. Those requests never
-	reached its agent (84 packets in, 84 out, no drops), five more cold runs
-	were OK in 40 to 50 ms, and the other nodes polled for the first time
-	had no such trouble. With the maps cached, all ten were OK in 20 to
+	after 3 s and was OK in 60 ms: 12.6 s for all ten. Its agent counted
+	no dropped request: ``netlab connect -q netops-router-4 show snmp
+	statistics`` gave 84 packets in, 84 out and 0 for every kind of drop.
+	Those are counters since the agent started, and the output was not
+	saved. Five more cold runs were OK in 40 to 50 ms, and the other nodes
+	polled for the first time had no such trouble. X3 below found where
+	such requests go. With the maps cached, all ten were OK in 20 to
 	50 ms, 1.0 s in all. Per node, from ``worker.log``:
 
 	============ ====================== ==============
@@ -458,9 +461,13 @@ T12 Pass
 T13 Pass
 	The IPv6 literal works on evo-1. For a clab name svipul used IPv4, on
 	evo-1 and router-1 both, although ``getent ahosts`` lists the IPv6
-	address first: the static binary uses Go's own resolver, whose RFC 6724
-	order puts IPv4 ahead of ULA IPv6 (``fd00::/8``). On this lab a name
-	with both addresses means IPv4 (G7).
+	address first. The capture is ``/tmp/t13.pcap.txt`` on the lab server:
+	``sudo tcpdump -lni nl_mgmt_14 -c 4 "udp port 161 and (host ...)"``
+	around one ``get-system`` order for each name, and it holds a request
+	and an answer over IPv4 for each node, at 15:03:10 and 15:03:11. On
+	this lab a name with both addresses meant IPv4 (G7). Why Go's resolver
+	chose IPv4 was not looked into: RFC 6724, which puts IPv4 ahead of ULA
+	IPv6 (``fd00::/8``), is a likely reason, not one a run showed.
 
 T14 Pass, with ten blips like T11's
 	15:06 to 17:06, 1200 orders, 120 per node. With nine requeues that
@@ -471,9 +478,9 @@ T14 Pass, with ten blips like T11's
 	16:31 timed out too and was dropped (R7); its next order, a minute
 	later, was OK. No snmpget ran alongside, so the pass criterion's check
 	is not met to the letter. Each node answered again within a minute,
-	and the blips came only from the vJunos builds, so this looks like the
-	lab. A capture on ``nl_mgmt_14`` during a soak would tell whether the
-	VM or the path drops the requests.
+	and the blips came only from the vJunos builds. Nothing in this run
+	showed whether the node or the path lost the requests. X3 below has a
+	capture.
 
 	Worker RSS (``ps -o rss``) had a median of 72.6 MiB in the first ten
 	minutes, and 74.4 MiB in the last ten minutes of each hour. It ranged
@@ -481,15 +488,22 @@ T14 Pass, with ten blips like T11's
 	socket, the AMQP connection. The queue was empty, with nothing
 	unacked. Six maps were built in the first run. The other four were
 	still cached from T15's run a minute before. All ten aged out at
-	16:06:03 and were rebuilt once in that run. InfluxDB holds twelve
-	points per OK run: 1440 per node, and 1428 for router-2.
+	16:06:03 and were rebuilt once in that run. The open files are from
+	``ls -l /proc/<pid>/fd``, the queue from ``rabbitmqctl list_queues name
+	messages messages_unacknowledged consumers`` (``svipul 0 0 1``), both
+	at 17:08 and not saved. InfluxDB holds an ``ifHCInOctets`` point per
+	interface, twelve per OK run: a Flux ``count()`` of that field per
+	target from 15:05 to 17:07 gave 1440 for nine nodes and 1428 for
+	router-2. The worker log of the soak was ``/tmp/soak.log``, which is
+	gone; the RSS samples are in ``results/soak/rss``.
 
 T15 Pass on InfluxDB v2.10.1
 	That was ``influxdb:latest`` that day. Twelve ifHCInOctets points per
 	node from T3; the Counter64, Counter32 and Gauge32 values are stored as
 	``unsignedLong``, the rest as strings. The tags are ``target`` and
 	``ifName``, and the data has a string field ``ifName`` too. InfluxDB 2
-	keeps both; 3.x is said to refuse a name used for a tag and a field.
+	keeps both. Whether 3.x refuses a name used for a tag and a field was
+	not run and has no source in the session that wrote this.
 	Production's major is still not confirmed.
 
 	This said until 2026-12-06 that the tag holds the ifIndex. The run

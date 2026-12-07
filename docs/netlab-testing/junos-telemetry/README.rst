@@ -284,7 +284,10 @@ Errors and discards were never non-zero: ping does not make them.
 
 One lesson for ``load.sh``: a Junos ping outlives an ssh client killed
 without a terminal. The first run's client was stopped at about 17:10;
-its ping was still running on r1 at 17:16, and gone by 17:26.
+its ping was still running on r1 at 17:16 (``show system processes
+extensive`` on r1, and the input rate of the port it went out on). When it
+ended has no record. The next look at r1's processes, at 17:27, found only
+the ping ``load.sh`` had started a minute before.
 
 Before production
 =================
