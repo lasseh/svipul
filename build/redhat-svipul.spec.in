@@ -32,7 +32,6 @@ make
 
 %install
 make install DESTDIR=%{buildroot} PREFIX=/usr DOCDIR=%{_defaultdocdir}/svipul-%{version}
-install -D -m 0644 build/%{name}-snmp.service %{buildroot}%{_unitdir}/%{name}-snmp.service
 
 %pre
 getent group svipul >/dev/null || groupadd -r svipul

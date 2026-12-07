@@ -52,6 +52,10 @@ Fixes:
   broker's password. ``make install`` builds the man pages it installs,
   and the binaries are static.
 
+Releases are made from a tag: ``make release``, then a workflow builds
+the RPM and a tarball of the same tree for hosts without rpm. svipul-snmp
+logs its version at start.
+
 Go 1.27, every dependency at its newest, and the module path
 github.com/lasseh/svipul.
 

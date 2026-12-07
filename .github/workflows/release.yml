@@ -1,0 +1,43 @@
+# Builds a release from a tag that make release made: the RPM, the
+# tarball of the installed tree, and the notes from docs/NEWS.
+name: release
+on:
+  push:
+    tags: ['v*']
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: almalinux:latest
+    steps:
+      # git before the checkout, or it fetches the files without .git, and
+      # git describe and Go's version stamp see no tag
+      - run: dnf -y install git make rpm-build systemd-rpm-macros python3-docutils tar gzip
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      # the workspace belongs to the runner's user, not the container's root
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: make rpm dist notes
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release
+          path: |
+            svipul-*.rpm
+            svipul-*.tar.gz
+            notes
+  # gh is on the runner, not in the AlmaLinux image
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: release
+      - run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --notes-file notes svipul-*.rpm svipul-*.tar.gz
+        env:
+          GH_TOKEN: ${{ github.token }}

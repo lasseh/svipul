@@ -49,6 +49,26 @@ skogul-part. See skogul's documentation for details. Svipul works by using
 the skogul handler named "svipul", and otherwise uses everything you can do
 with Skogul (except set up other receivers, because why would you?).
 
+Releases
+--------
+
+A release on GitHub holds an RPM and a tarball of the same installed
+tree, for hosts without rpm, both for x86_64. Both put the MIBs in
+``/usr/share/svipul/mibs``, the configs in ``/etc/svipul`` and the unit
+``svipul-snmp.service`` in ``/usr/lib/systemd/system``. The unit runs as
+user ``svipul``, which the RPM creates and a tarball install must.
+
+To make one:
+
+1. Add an entry for the version at the top of ``docs/NEWS``, in the
+   format of the ones below it, and commit it.
+2. ``make release VERSION=vX.Y.Z``. It checks that the tree is clean,
+   that ``docs/NEWS`` has the entry, that the tag is new and that ``make
+   check`` passes, then makes the tag.
+3. ``git push origin vX.Y.Z``. ``.github/workflows/release.yml`` builds
+   the RPM on the newest AlmaLinux and the tarball, and makes the
+   release, with the ``docs/NEWS`` entry as its notes.
+
 Current feature-set and stability
 ---------------------------------
 

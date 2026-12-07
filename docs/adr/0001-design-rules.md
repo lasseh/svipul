@@ -214,7 +214,9 @@ replaceable. Anything that needs knowledge of the wider system stays outside it.
   order fields, modes or result shape updates `docs/API.rst` and adds or
   updates an order under `docs/examples/orders/` in the same change. A release
   gets a `docs/NEWS` entry in the existing heading format
-  (`build/release-notes.sh` parses it). Project docs are reStructuredText.
+  (`build/release-notes.sh` parses it). `make release` refuses to tag
+  without it, and the release on GitHub takes its notes from it. Project
+  docs are reStructuredText.
   *Inferred from practice.*
 - **R22. Verify against a real agent, including a slow one.** Unit tests cover
   pure logic. Behaviour is checked by running example orders against snmpd
