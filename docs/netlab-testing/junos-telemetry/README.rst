@@ -111,7 +111,7 @@ Everything lives in ``~/jt-lab`` on the server.
 6. Start RabbitMQ as in ``../README.rst``, then from ``~/svipul``::
 
        PGPASSWORD=... ./netlab-bin/svipul-snmp -f docs/netlab-testing/junos-telemetry/lab.toml
-       svipul-addjob -sleep 60s -broker amqp://svipul:svipul@127.0.0.1:5672/ r1.json r2.json sw1.json
+       svipul-addjob -sleep 60s -f docs/netlab-testing/junos-telemetry/lab.toml r1.json r2.json sw1.json
 
    with the order's target replaced by ``clab-ml-16-r1`` and so on.
 7. For traffic: ``ping 10.1.0.2 rapid size 1400 count 5000000`` on r1

@@ -15,7 +15,8 @@ out=$(cd "$2" && pwd)
 export SVIPUL_BIN
 cd "$(dirname "$0")"
 
-broker=amqp://svipul:svipul@rabbitmq:5672/
+# svipul-addjob runs in the worker's container and takes the broker from
+# the worker's config, /snmp.toml.
 
 docker compose up -d --wait
 [ -n "${KEEP:-}" ] || trap 'docker compose down -v' EXIT
@@ -39,7 +40,7 @@ seen_out=0
 seen_log=0
 for order in ../../examples/orders/vm/*.json; do
 	name=$(basename "$order" .json)
-	docker compose exec -T worker /svipul/svipul-addjob -broker "$broker" "docs/examples/orders/vm/$name.json" 2>/dev/null
+	docker compose exec -T worker /svipul/svipul-addjob -f /snmp.toml "docs/examples/orders/vm/$name.json" 2>/dev/null
 	settle
 	docker logs "$worker" >"$out/all.out" 2>"$out/all.log"
 	tail -n +$((seen_out + 1)) "$out/all.out" >"$out/$name.out"
@@ -78,7 +79,7 @@ fi
 
 # An order without a mode is dropped where it is decoded: the log says so,
 # and no listener runs it.
-docker compose exec -T worker /svipul/svipul-addjob -broker "$broker" docs/snmpd-testing/docker/no-mode.json 2>/dev/null
+docker compose exec -T worker /svipul/svipul-addjob -f /snmp.toml docs/snmpd-testing/docker/no-mode.json 2>/dev/null
 settle
 docker logs "$worker" 2>&1 >/dev/null | tail -n +$((seen_log + 1)) >"$out/no-mode.log"
 seen_log=$(docker logs "$worker" 2>&1 >/dev/null | wc -l)
@@ -95,7 +96,7 @@ for _ in $(seq 120); do
 	[ "$(docker logs "$worker" 2>&1 | grep -c 'Listening for orders')" -ge 2 ] && break
 	sleep 1
 done
-docker compose exec -T worker /svipul/svipul-addjob -broker "$broker" docs/examples/orders/vm/get-sysName.0.json 2>/dev/null
+docker compose exec -T worker /svipul/svipul-addjob -f /snmp.toml docs/examples/orders/vm/get-sysName.0.json 2>/dev/null
 settle
 docker logs "$worker" 2>&1 >/dev/null | tail -n +$((seen_log + 1)) >"$out/broker-restart.log"
 if ! grep -E ' OK ' "$out/broker-restart.log" | sed 's/^/broker-restart: /' | grep .; then

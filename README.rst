@@ -37,8 +37,9 @@ Run ``make`` (or ``make install``).
 
 Start rabbitmq, and ``./svipul-snmp``.
 
-Test stuff with ``./svipul-addjob docs/examples/orders/...`` (or make your
-own order).
+Test stuff with ``./svipul-addjob -f docs/examples/testing.toml
+docs/examples/orders/...`` (or make your own order). It takes the broker
+from the same config file as ``svipul-snmp``.
 
 The default binary uses localhost and guest:guest for authentication of
 rabbitmq, but this can be configured.

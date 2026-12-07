@@ -16,7 +16,7 @@ SYNOPSIS
 
 ::
 
-        svipul-addjob [-broker string] [-delay duration] [-sleep duration] [-ttl duration] order-file ...
+        svipul-addjob [-f string] [-delay duration] [-sleep duration] [-ttl duration] order-file ...
 
 DESCRIPTION
 ===========
@@ -31,8 +31,11 @@ It is in heavy development. Expect significant changes.
 OPTIONS
 =======
 
--broker string
-  	AMQP broker-url to connect to (default "amqp://guest:guest@localhost:5672/")
+-f string
+        configuration file to read (default: "/etc/svipul/snmp.toml"), the
+        one svipul-snmp(1) reads. Only ``Broker`` is used from it. The RPM
+        installs it readable by root and the svipul group only, since it
+        holds the broker's password, so run svipul-addjob as one of those.
 
 -delay duration
   	delay between individual orders, negative value means only one execution (default -1s)
