@@ -135,7 +135,8 @@ func TestValue(t *testing.T) {
 		{"oid stays as it came", "sysObjectID.0", agentOID, agentOID},
 		{"octet string with DisplayHint 1x:", "ifPhysAddress.501", mac, "36:e9:f1:4f:ab:45"},
 		{"octet string with DisplayHint 255a", "sysName.0", []byte("sw1"), "sw1"},
-		// gosmi dropped the leading zeros: 200:5eff:fe00:5301.
+		// 2x in full (D17). gosmi gave 200:5eff:fe00:5301, net-snmp
+		// gives the same.
 		{"octet string with DisplayHint 2x:", "ipv6InterfaceIdentifier.2", []byte{0x02, 0x00, 0x5e, 0xff, 0xfe, 0x00, 0x53, 0x01}, "0200:5eff:fe00:5301"},
 		{"InetAddress of four bytes", nextHopOID, []byte{198, 51, 100, 7}, "198.51.100.7"},
 		{"InetAddress of sixteen bytes", nextHopOID, []byte{0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1}, "2001:0db8:0000:0000:0000:0000:0000:0001"},

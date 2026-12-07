@@ -182,8 +182,9 @@ every run.
 The net-snmp image has the standard MIBs of alpine, which lack BGP4-MIB,
 LLDP-MIB and Juniper's: give net-snmp numeric OIDs for those. With
 ``-Oq`` it prints enums without their number (``up``, where svipul sends
-``up(1)``) and MAC octets without a leading zero (``2:a``); remove both
-differences before a ``diff``.
+``up(1)``) and MAC octets without a leading zero (``2:a``). The groups of
+a ``2x`` hint lose their leading zeros as well (``e00:65ff``, where svipul
+sends ``0e00:65ff``, D17). Remove these differences before a ``diff``.
 
 Correctness: what only a real Junos agent shows.
 
