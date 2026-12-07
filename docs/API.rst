@@ -87,6 +87,10 @@ cannot be sent on, for example because the database is down, is not a
 failed request: the worker logs it, the result is lost, and the device is
 not asked again.
 
+A request that got no answer from the device at all is not retried either.
+It took 9 seconds to find that out, and a second attempt would keep the
+requests for other devices waiting as long again.
+
 An order is expressed as a JSON object.
 
 All possible fields in an order are::

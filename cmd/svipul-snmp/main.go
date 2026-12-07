@@ -27,6 +27,7 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"net/url"
@@ -36,6 +37,7 @@ import (
 	sconfig "github.com/telenornms/skogul/config"
 
 	"github.com/lasseh/svipul/queue"
+	"github.com/lasseh/svipul/session"
 	"github.com/lasseh/svipul/smierte"
 	"github.com/lasseh/svipul/snmp"
 )
@@ -69,6 +71,11 @@ func (e *Collector) Init(sc string) error {
 // does not fail the order.
 func (e *Collector) Run(o *snmp.Order) error {
 	m, err := e.SNMP.Run(*o)
+	if errors.Is(err, session.ErrNoAnswer) {
+		// A second run would hold a listener as long as this one did, and
+		// orders for targets that do answer wait behind it (D15).
+		return queue.NoRequeue(err)
+	}
 	if err != nil || m == nil {
 		return err
 	}

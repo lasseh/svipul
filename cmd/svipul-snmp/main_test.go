@@ -25,6 +25,8 @@ package main
 
 import (
 	"bytes"
+	"errors"
+	"fmt"
 	"log"
 	"net/netip"
 	"strings"
@@ -33,6 +35,8 @@ import (
 	"github.com/gosnmp/gosnmp"
 	sconfig "github.com/telenornms/skogul/config"
 
+	"github.com/lasseh/svipul/queue"
+	"github.com/lasseh/svipul/session"
 	"github.com/lasseh/svipul/smierte"
 	"github.com/lasseh/svipul/snmp"
 )
@@ -94,5 +98,36 @@ func TestRunAcksWhenSendFails(t *testing.T) {
 	}
 	if got := logged.String(); !strings.Contains(got, "sw1") || !strings.Contains(got, "send failed") {
 		t.Errorf("log is %q, want the target and that the send failed", got)
+	}
+}
+
+// silent is a target that nothing answers from.
+type silent struct{ device }
+
+func (silent) Get([]smierte.Node, func(gosnmp.SnmpPDU) error) error {
+	return fmt.Errorf("request timeout: %w", session.ErrNoAnswer)
+}
+
+// An order that got no answer is not put back on the queue: the second run
+// would hold a listener as long as the first, and orders for targets that
+// do answer wait behind it (D15). Any other failure is still requeued.
+func TestRunDoesNotRequeueWithoutAnAnswer(t *testing.T) {
+	if err := smierte.Init([]string{"SNMPv2-MIB"}, []string{"../../mibs/modules"}); err != nil {
+		t.Fatal(err)
+	}
+	order := &snmp.Order{Target: "sw1", Mode: snmp.Get, Oids: []string{"sysName.0"}}
+	c := Collector{}
+	c.SNMP.Resolve = func(string) ([]netip.Addr, error) { return nil, nil }
+
+	c.SNMP.Connect = func(_, _ string, _ bool) (snmp.Session, error) { return silent{}, nil }
+	err := c.Run(order)
+	if !errors.Is(err, queue.ErrNoRequeue) || !strings.Contains(err.Error(), "no answer") {
+		t.Errorf("error is %v, want one that is not requeued and says nothing answered", err)
+	}
+
+	c.SNMP.Connect = func(_, _ string, _ bool) (snmp.Session, error) { return nil, errors.New("no such host") }
+	err = c.Run(order)
+	if err == nil || errors.Is(err, queue.ErrNoRequeue) {
+		t.Errorf("error is %v, want one that is requeued", err)
 	}
 }

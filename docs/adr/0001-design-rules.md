@@ -87,7 +87,8 @@ replaceable. Anything that needs knowledge of the wider system stays outside it.
   *Stated: README design goals ("Shield network hardware from accidental or
   intentional flooding") and feature list.*
 - **R7. Drop work rather than pile it up.** A failed order is requeued once
-  after a random 1–10 s delay, then dropped. Orders are not persistent:
+  after a random 1–10 s delay, then dropped. An order whose target gave no
+  answer at all is dropped at once (D15). Orders are not persistent:
   `svipul-addjob` publishes them with a TTL (default 30 s) and without the
   persistent flag, and a worker prefetches only `Workers+1` messages. The
   queue itself is declared durable, only because RabbitMQ 4.4 refuses a queue
@@ -364,7 +365,9 @@ G22 was measured on the netlab lab on 2026-12-06 (L6 in
   such orders posted ahead of orders for ten nodes that answer held every
   listener past the 30 s an order has: none of the ten ran. Mixed three to
   one, six of ten ran, the last after 28 s. A name with both address
-  families adds 3 s the first time (D10). Not decided what to do.
+  families adds 3 s the first time (D10). D15 takes the requeue away from
+  such orders. That moves the limit and does not remove it: every silent
+  target still holds a listener for 9 s.
 
 ## Decisions
 
@@ -441,3 +444,12 @@ in `GLOSSARY.md` since the same day.
   `dictsplit`, and nothing changes in svipul for it now. With the output
   of D8 the copies end as calls the database function skips. Seen in lab
   16 on 2026-12-06: a walk keyed on OIDs was OK and wrote no row.
+- **D15 (answers G22 in part).** An order whose target gave no answer at
+  all is not requeued. Made by Lasse on 2026-12-07. The second run held a
+  listener for 9 s more, after the 1–10 s sleep, for the same result. The
+  next order repairs a missed poll (R7). Every other failure is requeued
+  once as before: a target that is locked, an agent that answers with an
+  error, a walk that stops after its first answer. The cost: a target
+  that misses one request and would have answered the next loses that
+  sample, where it was only late before (L3 in
+  `docs/netlab-testing/README.rst` saw two such on Junos 23.4).
