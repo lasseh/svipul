@@ -136,8 +136,9 @@ upgrade:
 	@echo 🚀 Upgrading the go line and every dependency
 	@go get go@latest
 	@go get -u ./...
-	@# gosmi v0.4.4 panics parsing MIBs with a newer participle (TestLoading)
-	@go get github.com/alecthomas/participle@v0.4.1
+	@# shortcut: gomib has no tag on github.com/gosnmp/gomib yet, so -u
+	@# does not move it; drop this line once it has one
+	@go get github.com/gosnmp/gomib@main
 	@go mod tidy
 
 tidy:

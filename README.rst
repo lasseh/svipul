@@ -63,7 +63,7 @@ The worker currently has the following basic features:
   same time, only one will be carried out on a worker. In the future, this
   exclusivity will be extended to include all workers.
 - Fetch data using GET or BULK WALK
-- Parse MIB files (using gosmi). Standard mibs are bundled. Others can be
+- Parse MIB files (using gomib). Standard mibs are bundled. Others can be
   configured.
 - SMI: You can request data by numeric OID or logical name, or a mix.
 - Optimized "table gets"/GET element: If fetching data from a table, e.g.

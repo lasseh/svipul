@@ -4,15 +4,14 @@ go 1.27.4
 
 require (
 	github.com/BurntSushi/toml v1.6.0
+	github.com/gosnmp/gomib v0.13.3-0.20261201120034-1f6eefbb961d
 	github.com/gosnmp/gosnmp v1.47.0
 	github.com/rabbitmq/amqp091-go v1.17.0
-	github.com/sleepinggenius2/gosmi v0.4.4
 	github.com/telenornms/skogul v0.32.5
 )
 
 require (
 	filippo.io/edwards25519 v1.2.0 // indirect
-	github.com/alecthomas/participle v0.4.1 // indirect
 	github.com/dolmen-go/jsonptr v1.1.0 // indirect
 	github.com/eclipse/paho.mqtt.golang v1.5.2 // indirect
 	github.com/go-sql-driver/mysql v1.11.0 // indirect

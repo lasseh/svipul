@@ -274,12 +274,11 @@ T9 Juniper's own MIBs
 
 		https://www.juniper.net/documentation/software/junos/junos234/juniper-mibs-23.4R1.10.zip
 
-	gosmi finds a module by file name, so take
-	``JuniperMibs/mib-jnx-smi.txt`` and ``mib-jnx-chassis.txt`` out of it
-	as ``JUNIPER-SMI`` and ``JUNIPER-MIB``. Then Get jnxOperatingCPU and
+	The worker finds a module by the name inside its file, so
+	``JuniperMibs`` goes in as it is. Then Get jnxOperatingCPU and
 	jnxOperatingTemp by name, and GetElements on the jnxOperatingTable with
 	``"key": "jnxOperatingDescr"``, whose index has four parts. Passes when
-	the worker starts, which means gosmi parsed the files, and the names
+	the worker starts, which means the files parsed, and the names
 	resolve to the values T8 returned. Orders ``jnx-operating-get``,
 	``jnx-operating-elements``.
 

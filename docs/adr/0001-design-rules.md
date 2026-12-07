@@ -170,8 +170,9 @@ replaceable. Anything that needs knowledge of the wider system stays outside it.
 
 ### Code
 
-- **R16. Wrap third-party libraries thinly, and only when needed.** gosmi sits
-  behind `smierte` because kly expects to replace it; `log` sits behind
+- **R16. Wrap third-party libraries thinly, and only when needed.** The MIB
+  library sits behind `smierte` because kly expected to replace it, and
+  gomib did replace gosmi with no change outside `smierte`; `log` sits behind
   `svipul.Log*` so call sites survive a change; `omap` takes its own `Walker`
   interface, not a session. Add wrappers on demand. SNMP-only types live in
   the SNMP packages (`Node` in `smierte`, `Walker` in `omap`, `Order` in
@@ -181,10 +182,11 @@ replaceable. Anything that needs knowledge of the wider system stays outside it.
   import cycle and noted there that `Walker` was "rather strongly connected
   to SNMP atm". They moved in f25364e. He kept `Order` in the worker's
   `package main`.*
-- **R17. Do not abstract against how a dependency really works.** gosmi is
-  global, so `smierte` is global (cb2bb1b). When a simpler mechanism makes a
-  workaround unnecessary, delete the workaround (f660729). Prefer the plain
-  version.
+- **R17. Do not abstract against how a dependency really works.** gosmi was
+  global, so `smierte` is global (cb2bb1b). gomib is not, but a process
+  loads one set of MIBs, so it stayed that way. When a simpler mechanism
+  makes a workaround unnecessary, delete the workaround (f660729). Prefer
+  the plain version.
   *Stated in those commit messages.*
 - **R18. Logging: one line per order, debug free when off, no secrets.** Keep
   the `[listener]: target OK|FAIL duration` line as the operational log. Use
@@ -309,6 +311,25 @@ Codes are not reused. Fixed, and gone from the list:
   `IPv6First=false` in `snmp.toml` gives the old behaviour. The tests fake
   the resolver and the device (`snmp/family_test.go`); seen on Junos in
   L2 and L3.
+- 2026-12-07: G16. `smierte` uses gomib in place of gosmi, which has had
+  no release since 2022. gomib keeps the numbers of the bits in a textual
+  convention, so the byte 0x28 that Junos sends for `lldpLocSysCapEnabled`
+  (T7) decodes as `28[bridge(2) router(4)]` and `LacpState` has its names:
+  13 objects in the default modules. That is from `smierte_test.go`; the
+  lab was not run again. Comparing the two on every object of the default
+  modules found two more faults of gosmi, gone with it. A `2x:` hint lost
+  leading zeros and an odd last byte (`ipv6InterfaceIdentifier` was
+  `200:5eff:fe00:5301`, now `0200:5eff:fe00:5301`), and the 93 objects of
+  IEEE8021-PAE-MIB (802.1X) had no OID. Everything else decodes as before,
+  value by value, in a comparison program that is not committed;
+  `smierte_test.go` pins the forms. Two edges changed on purpose: an
+  InetAddress that is neither 4 nor 16 bytes is hex, where gosmi guessed
+  (`116.104.48.0` for `eth0` and a NUL), and a value whose Go type does not
+  fit the MIB is passed on as it came for every type, not only BITS.
+  Lookups take no lock: gomib does not change its MIBs after the load.
+  JUNIPER-SMI and JUNIPER-MIB from the T9 package give the same OIDs and
+  enums as with gosmi, without renamed files. That was checked offline; T9
+  itself was not run again.
 
 - **G3.** The host lock is per process (`inventory/inventory.go:39`). Two
   workers can poll the same target at once (R6). D9: one worker per queue
@@ -320,20 +341,7 @@ Codes are not reused. Fixed, and gone from the list:
 - **G7.** SNMP v2c on UDP/161 is hard-coded (`session/session.go`). It
   stays the only version: no device needs SNMPv3 (D11).
 
-G16 is a bug found on 2026-12-05, while the decoding moved into `smierte`.
-It is older than that move.
-
-- **G16.** A BITS value whose type is a textual convention (`LacpState`, the
-  type of `dot3adAggPortActorAdminState`) is sent on as hex without the names
-  of its bits: `A0`, where BITS defined on the object itself give
-  `80[pause(0)]` (R13). gosmi 0.4.4 reads such a type as an enum and drops
-  the numbers of the bits, so the names cannot be placed. Seen on Junos on
-  2026-12-06 (T7): every build in the netlab lab sends
-  `lldpLocSysCapSupported` and `lldpLocSysCapEnabled`
-  (`LldpSystemCapabilitiesMap`) as the byte 0x28, bridge(2) and router(4),
-  and svipul sends `28`.
-
-G18 was found the same day, in the output of `make agenttest`.
+G18 was found on 2026-12-05, in the output of `make agenttest`.
 
 - **G18.** A result keyed on OIDs (`"result": "OID"`, or numeric OIDs and no
   `result`) is sent once per OID when the output config has a `dictsplit`,
