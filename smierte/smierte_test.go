@@ -27,6 +27,7 @@ import (
 	"fmt"
 	"os"
 	"reflect"
+	"strings"
 	"sync"
 	"testing"
 
@@ -42,6 +43,19 @@ func TestMain(m *testing.M) {
 		os.Exit(1)
 	}
 	os.Exit(m.Run())
+}
+
+// A wrong MibPaths looks like a missing module, so the error names both.
+func TestInitNamesWhatItMissed(t *testing.T) {
+	err := smierte.Init([]string{"NO-SUCH-MIB"}, []string{"/nonexistent"})
+	if err == nil {
+		t.Fatal("Init loaded a module that does not exist")
+	}
+	for _, want := range []string{"NO-SUCH-MIB", "/nonexistent"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("Init error %q does not name %s", err, want)
+		}
+	}
 }
 
 // What an agent sends is the form with a leading dot.

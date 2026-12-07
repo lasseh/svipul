@@ -333,11 +333,13 @@ Codes are not reused. Fixed, and gone from the list:
   13 objects in the default modules. `smierte_test.go` pins it, and lab
   14 showed it on 2026-12-07 (L11 in `docs/netlab-testing/README.rst`).
   Comparing the two on every object of the default modules found two
-  more faults of gosmi, gone with it. A `2x:` hint lost leading zeros
-  and an odd last byte (`ipv6InterfaceIdentifier` was
-  `200:5eff:fe00:5301`, now `0200:5eff:fe00:5301`, D17), and the 93
-  objects of IEEE8021-PAE-MIB (802.1X) had no OID. The comparison was a
-  program run on 2026-12-07 and not committed, as it needs gosmi: the old
+  more faults of gosmi, gone with it. A `2x:` hint lost an odd last byte,
+  and the 93 objects of IEEE8021-PAE-MIB (802.1X) had no OID. gosmi also
+  wrote each group of a `2x:` hint with as few digits as it could, two
+  at the least, where gomib writes four (`ipv6InterfaceIdentifier` was
+  `200:5eff:fe00:5301`, now `0200:5eff:fe00:5301`). That is a choice,
+  and D17 makes it. The comparison was a program run on 2026-12-07 and
+  not committed, as it needs gosmi: the old
   and the new `Node.Value` on all 6384 objects with 29 values each, and
   every name gosmi knew looked up in both. `smierte_test.go` pins the
   forms. Besides the faults, these changed. An InetAddress that is
