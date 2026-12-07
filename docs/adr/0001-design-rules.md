@@ -308,7 +308,7 @@ Codes are not reused. Fixed, and gone from the list:
   order now, before it was once, each lookup with a limit of 3 s.
   `IPv6First=false` in `snmp.toml` gives the old behaviour. The tests fake
   the resolver and the device (`snmp/family_test.go`); seen on Junos in
-  L2 and L3.
+  L2 and L3, and with the setting off in L8.
 
 - **G3.** The host lock is per process (`inventory/inventory.go:39`). Two
   workers can poll the same target at once (R6). D9: one worker per queue
@@ -355,8 +355,9 @@ shown it: no order so far keys on such a column.
   a column of bytes, `lldpRemChassisId` say, would get names that JSON
   turns into U+FFFD (R13).
 
-G22 was measured on the netlab lab on 2026-12-06 (L6 in
-`docs/netlab-testing/README.rst`).
+G22 was measured on the netlab lab on 2026-12-06 and again, with D15, on
+2026-12-07 (L6 and L7 in `docs/netlab-testing/README.rst`). G23 was found
+there on 2026-12-07 (L9).
 
 - **G22.** Orders for targets that do not answer keep the others from
   running. A failed order holds its listener for the attempt, 9 s, and for
@@ -365,8 +366,18 @@ G22 was measured on the netlab lab on 2026-12-06 (L6 in
   listener past the 30 s an order has: none of the ten ran. Mixed three to
   one, six of ten ran, the last after 28 s. A name with both address
   families adds 3 s the first time (D10). D15 takes the requeue away from
-  such orders. That moves the limit and does not remove it: every silent
-  target still holds a listener for 9 s.
+  such orders. With it all ten ran in both mixes: 27 s after the post
+  when the 31 came first, 3 s before they would have expired. That moves
+  the limit and does not remove it: every silent target still holds a
+  listener for 9 s, and about three of them per listener fill the 30 s.
+- **G23.** A database that accepts the connection and then says nothing
+  stops the worker. Skogul's `sql` sender waits without a timeout, the
+  send is inside the listener, and after `Workers` orders every listener
+  waits. With the lab database paused for 92 s, ten orders polled their
+  device and the worker then sent no request and logged nothing for 54 s.
+  It went on by itself when the database did, and the ten results were
+  stored with the time of their poll. D12 covers a send that fails, not
+  one that does not come back (R7). Not decided what to do.
 
 ## Decisions
 
@@ -436,7 +447,8 @@ in `GLOSSARY.md` since the same day.
   of `sysName.0`. The name was `ifName` in the packaged config, beside a
   field of that name, and `ifIndex` in the other two. Nothing reads the
   tag: the query for junos-telemetry's database takes the name from the
-  data.
+  data. That config wrote its rows with the new name in lab 16 on
+  2026-12-07 (L9).
 
   The first D13, of 2026-12-06, named the tag `ifIndex`. It rested on T15
   in `docs/netlab-testing/README.rst`, which had what the tag holds wrong,
@@ -456,4 +468,5 @@ in `GLOSSARY.md` since the same day.
   too. The cost: a target
   that misses one request and would have answered the next loses that
   sample, where it was only late before (L3 in
-  `docs/netlab-testing/README.rst` saw two such on Junos 23.4).
+  `docs/netlab-testing/README.rst` saw two such on Junos 23.4, and X3
+  there says why). Seen on Junos on 2026-12-07: L7.

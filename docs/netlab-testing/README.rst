@@ -557,7 +557,7 @@ L3 IPv4 when IPv6 gives no answer (D10). Pass
 	answer over IPv4 either, for 9 s. Both were OK on the requeue, which
 	went straight to IPv4, and a repeat on router-5 was answered at once.
 	T11 saw the same blip on a map build for router-4, before this change.
-	All three nodes run 23.4.
+	All three nodes run 23.4. X3 below found what it is.
 
 L4 A database that is down (D12). Pass
 	See "A database that is down" in ``junos-telemetry/README.rst``.
@@ -594,6 +594,96 @@ L6 Targets that do not answer. Measured, and a gap: G22
 	five nodes were moved to IPv4: four were OK 3 s late, and router-5
 	failed once, as under L3.
 
-Not tested in that run: ``IPv6First=false``; a node that answers over IPv6
-and then stops; an agent that answers the first request with an error; a
-session that started with one try losing a later packet.
+The second run, 2026-12-07
+==========================
+
+Labs 14 and 16 on 2026-12-07 from 08:11 to 08:54 CET, ten listeners,
+RabbitMQ as in step 3. X3 ran first, with the worker of the section above.
+The rest ran with svipul at 7230b9c, which drops an order that got no
+answer (D15) and names the tag ``element`` (D13). The scripts (``lc6.sh``
+to ``lc8.sh``) are in ``~/svipul/results/lab-checks`` on the server, the
+logs and captures in ``results/x3`` and ``results/lab-checks-2``.
+
+X3 Why a 23.4 node gives no answer. Found for a node left alone for hours
+	Ten rounds from 08:11 to 08:46 (``lc6.sh``), each with a ``ClearMap``
+	and an ``interface-counters`` order, which builds the map, for
+	router-3, router-4 and router-5 (23.4) and for router-1 and switch-1
+	(26.2). The rounds came 20, 60, 180, 300 and 600 s after the one
+	before, by name and by IPv4 address in turn. ``tcpdump -ni nl_mgmt_14
+	"(arp or icmp6 or udp port 161) and (host ...)"`` ran beside each
+	(``r1.cap`` to ``r10.cap``). svipul had sent the nodes nothing for
+	eight hours before the first round.
+
+	In the first rounds the three 23.4 nodes answered nothing: router-5
+	for 72 s after the first request, router-4 for 76 s and router-3 for
+	135 s. The requests left the server. In that time the server asked for
+	each node's MAC address 10 to 16 times and got one reply, just before
+	the node's first SNMP answer. The nodes asked for the server's MAC
+	address 3 to 7 times in the same time, and the capture has the
+	server's replies. So the node sent and did not take in, ARP included,
+	and no request svipul could have sent would have been answered.
+	router-1 and switch-1, left alone as long, answered the first request
+	within 4 ms.
+
+	Once a node had answered it kept answering. Rounds 4 to 10 had 21
+	orders for the 23.4 nodes, the last ones 300 and 600 s after the
+	round before. All were ``OK`` with every request answered.
+
+	This fits the 12 s failures under L3: router-3 and router-5 had each
+	been sent their first packet in hours less than two minutes before.
+	It does not explain the ten timeouts of T14's soak, where every node
+	was polled once a minute.
+
+L7 Targets that do not answer, with D15. Pass for the mixes of L6
+	The orders and the three posts of L6 again (``lc7.sh``).
+
+	==================================  ========  ================================
+	Order of the post                   Nodes OK  Seconds after the post
+	==================================  ========  ================================
+	The ten for the nodes alone         10 of 10  0 to 3
+	The 31 first, then the ten          10 of 10  all at 27
+	Mixed, three silent to one node     10 of 10  0, 0, 9 (four), 18 (three), 27
+	==================================  ========  ================================
+
+	Each of the 31 silent orders failed once, with ``(requeue: false)``,
+	and none ran a second time. The queue was empty 40 s after the second
+	post, where it was 44 s in L6, and 37 s after the third. In the second
+	row
+	the ten ran 3 s before they would have expired, so 31 silent targets
+	is about what ten listeners carry inside the 30 s of an order (G22).
+	More than 31 was not run.
+
+L8 ``IPv6First=false``. Pass
+	The worker with ``lab.toml`` plus ``IPv6First=false``, and
+	``get-system`` for ``clab-ml-14-netops-evo-1`` twice. Both were ``OK
+	0s``. The capture has two requests and two answers, all over IPv4
+	(``192.168.14.102``), and the debug log has ``session to
+	192.168.14.102:161`` and no line about IPv6. L2 had IPv6 for this
+	name.
+
+L9 A database that hangs. A gap: G23
+	See "A database that hangs" in ``junos-telemetry/README.rst``.
+
+The two script changes of 2026-12-07 ran in the same pass. ``run.sh -w 3
+get-system 192.168.14.201``, a target that does not answer, printed
+``run.sh: not every order had ended after 3 s``; ``run.sh -w 20
+get-system clab-ml-14-netops-evo-1`` printed the ``OK`` line and no such
+line. ``junos-telemetry/compare.sh`` without arguments printed its usage
+and left with 2 on the server's jq 1.7, so its self-check passed there.
+
+Not tested
+==========
+
+- A node that answers over IPv6 and then stops, and an agent that answers
+  the first request with an error. Tests in ``snmp/family_test.go`` cover
+  both without a network.
+- A session that started with one try losing a later packet. The
+  ``session`` package has no tests either.
+- How long a 23.4 node has to be left alone before it goes silent as in
+  X3. Ten minutes was not enough and eight hours was.
+- What lost the requests in T14's soak.
+- More than 31 silent targets in one round with D15 (L7).
+- Why Go's resolver chose IPv4 for a name with both families (T13).
+- Whether InfluxDB 3.x takes a name used for a tag and a field (T15).
+  InfluxDB is not a target (D8).
+- Real hardware, and a slow device (R22). Every node here is a VM.

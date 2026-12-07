@@ -352,6 +352,8 @@ database got three more rows in mode ``snmp``: ``clab-ml-16-sw1``,
 ``clab-ml-16-r1`` and ``clab-ml-16-r2``. They and what was written for
 them are still in the lab database. The scripts and logs are in
 ``~/svipul/results/lab-checks`` on the server (``lc4.sh``, ``lc5.sh``).
+The config ran again on 2026-12-07 with its tag named ``element``: see
+"A database that hangs" below.
 
 The worker started and listened. ``interface-counters`` for
 ``clab-ml-16-sw1`` was ``OK`` and gave 13 rows in ``interface_counters``,
@@ -399,7 +401,51 @@ refused``. ``interface_counters`` has 39 rows per 10 s before the stop,
 none for the minute of it, and 39 again from the first order after the
 start. The worker was not restarted.
 
-Not tested: a database that accepts the connection and then hangs.
+A database that hangs
+=====================
+
+Check L9 of ``../README.rst``, 2026-12-07 from 08:50 to 08:54 CET, svipul
+at 7230b9c, same setup (``lc8.sh``; logs in
+``~/svipul/results/lab-checks-2/dbhang``). The output config is the one
+with the tag named ``element`` (D13). One ``interface-counters`` order
+each for sw1, r1 and r2 first: all ``OK``, 13 rows each in
+``interface_counters``.
+
+Then ``svipul-addjob -sleep 10s`` posted the three orders, and ``docker
+pause jt-lab-timescaledb-1`` froze the database for 92 s, 08:51:49 to
+08:53:21. A paused container still accepts connections and answers
+nothing. ``rabbitmqctl list_queues messages messages_unacknowledged``
+ran every 10 s.
+
+====================  ======  ====  =============
+\                     Orders  FAIL  SNMP requests
+====================  ======  ====  =============
+Before, 32 s          12 OK   0     60
+Paused, 92 s          0       0     50
+After, 49 s           31 OK   8     105
+====================  ======  ====  =============
+
+During the pause ten orders polled their device, the last at 08:52:27,
+and each then waited in the send. That is every listener. From then on
+the worker sent no SNMP request and wrote no log line, for 54 s. The
+queue held 11 unacknowledged orders and the 9 of the last 30 s; older
+ones expired there.
+
+One second after the unpause the ten sends finished: ``OK`` after 54.7 s
+to 1 m 24.7 s. Their 130 rows are in ``interface_counters`` with the time
+of the poll: the 10 s from 08:51:50 to 08:52:20 hold 39, 39, 39 and 13
+rows. So nothing that was polled was lost. The orders still in the queue
+then ran at once, several for one device, and eight were refused for the
+host lock: seven were requeued and one was dropped. Of the 51 orders
+posted, 43 were ``OK`` and one was dropped. The other seven have no line
+in the log: they expired in the queue. The worker was not restarted.
+
+Skogul's ``sql`` sender opens its transaction without a timeout
+(``sender/sql.go``, v0.32.5), which is why a send can wait for as long as
+the database says nothing. G23 in the ADR.
+
+Not tested: a database that is slow but answers, and a hang of more than
+92 s.
 
 Cleaning up
 ===========
