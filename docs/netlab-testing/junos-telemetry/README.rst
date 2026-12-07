@@ -450,6 +450,77 @@ waits for as long as the database says nothing. G23 in the ADR.
 Not tested: a database that is slow but answers, and a hang of more than
 92 s.
 
+The send time limit
+===================
+
+Check L10 of ``../README.rst``, 2026-12-07 from 09:15 to 09:25 CET, svipul
+at 6d8be7c, which waits 10 s for a send (D16, in fc48c8e). Same setup and orders as
+above: three orders every 10 s, ten listeners (``lc9.sh``; logs in
+``~/svipul/results/lab-checks-3``). The database stopped answering three
+times:
+
+- Paused: ``docker pause`` for 92 s, 09:16:52 to 09:18:24, as in L9.
+- Locked: ``LOCK TABLE interface_counters IN ACCESS EXCLUSIVE MODE`` held
+  in a ``psql`` session for 62 s, 09:20:03 to 09:21:05.
+- Locked, with ``statement_timeout=5000`` added to the ``connstr`` of the
+  output config, for 62 s, 09:22:47 to 09:23:49.
+
+The numbers are for the time the database did not answer. "Not done" is
+a send the worker stopped waiting for, "dropped" a result it did not
+send, and "send error" a send the database refused.
+
+==========================  ======  ============  =======  ===========  =============
+\                           Orders  Not done      Dropped  Send error   SNMP requests
+==========================  ======  ============  =======  ===========  =============
+Paused, 92 s                27 OK   10            17       0            135
+Locked, 62 s                18 OK   10            8        0            90
+Locked, with the timeout    15 OK   0             0        15           90
+==========================  ======  ============  =======  ===========  =============
+
+Paused and locked went the same way. Every order was ``OK`` and polled
+its device with five requests, all the way. The first ten were ``OK``
+after 10.02 to 10.05 s with ``send not done after 10s, no longer waiting
+for it``. From the eleventh on, 38 s in, each was ``OK`` in 20 to 50 ms
+with ``send failed: 10 sends are waiting for the output, result
+dropped``. The queue was empty from about 50 s in, where L9 had 20
+orders in it. While the table was locked the database had ten connections of the
+svipul user, all waiting for the lock.
+
+The ten sends that were not waited for finished when the database
+answered again, without a log line. Their 130 rows are in
+``interface_counters`` with the time of the poll, both times: 39, 39, 39
+and 13 rows in the 10 s from 09:17:00 to 09:17:30, and from 09:20:10 to
+09:20:40. The script's own count of the rows failed, so they were counted
+by hand at 09:27, with the query and its result in ``rows.txt`` beside
+the logs. The results that were dropped left no rows: nothing from
+09:17:40 to 09:18:20, and nothing at 09:20:50 and 09:21:00. After that
+every order was ``OK`` with 39 rows per 10 s. The worker was not
+restarted between the two.
+
+With ``statement_timeout=5000`` the database ended each send after 5 s:
+15 orders were ``OK`` after 5.02 to 5.07 s with ``send failed: ... pq:
+canceling statement due to statement timeout (57014)``. The limit of the
+worker was never reached, three connections waited for the lock, and
+none of the 15 results was stored. The last three orders of the lock
+were polled 4 s before it ended. Their sends were still waiting then,
+they were ``OK`` after 4.18 s at 09:23:49, and their 39 rows are stored.
+The table has their 15 requests and counts their ``OK`` as after the
+lock. So the setting works through the ``connstr``, and in this run it
+stored three of 18 results where the worker's limit alone stored ten. It
+is not in the packaged config. What it would add is an end to a
+statement that never finishes on a database that still answers, and
+that was not run.
+
+In the 32 s before the pause r1 gave no answer to two orders, 12 s and
+9 s, and both were dropped without a requeue (D15). The order between
+them was refused twice for the host lock. The fourth was ``OK``. So that
+time has 26 rows per 10 s and not 39. Why r1 gave no answer was not
+looked into.
+
+Not tested: a hang that never ends, where the ten sends stay and every
+result is dropped until the worker is restarted, a ``statement_timeout``
+above 10 s, and ``lock_timeout``.
+
 Cleaning up
 ===========
 

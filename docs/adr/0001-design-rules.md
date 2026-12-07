@@ -88,7 +88,9 @@ replaceable. Anything that needs knowledge of the wider system stays outside it.
   intentional flooding") and feature list.*
 - **R7. Drop work rather than pile it up.** A failed order is requeued once
   after a random 1–10 s delay, then dropped. An order whose target gave no
-  answer at all is dropped at once (D15). Orders are not persistent:
+  answer at all is dropped at once (D15), and so is a result when
+  `Workers` sends already wait for the output (D16). Orders are not
+  persistent:
   `svipul-addjob` publishes them with a TTL (default 30 s) and without the
   persistent flag, and a worker prefetches only `Workers+1` messages. The
   queue itself is declared durable, only because RabbitMQ 4.4 refuses a queue
@@ -309,6 +311,17 @@ Codes are not reused. Fixed, and gone from the list:
   `IPv6First=false` in `snmp.toml` gives the old behaviour. The tests fake
   the resolver and the device (`snmp/family_test.go`); seen on Junos in
   L2 and L3, and with the setting off in L8.
+- 2026-12-07: G23. A database that accepted the connection and then said
+  nothing stopped the worker. Skogul's `sql` sender waits without a
+  timeout, the send was inside the listener, and after `Workers` orders
+  every listener waited. With the lab database paused for 92 s, ten orders
+  polled their device, and the worker then sent no request for 54 s and
+  logged nothing until the pause was over (L9 in
+  `docs/netlab-testing/README.rst`). D12 covers a send that fails, not one
+  that does not come back. Now a listener waits 10 s for the send and
+  takes its next order (D16). `TestRunDoesNotWaitForAStuckOutput` in
+  `cmd/svipul-snmp` has an output that takes a result and says nothing.
+  Seen with the database paused and with its table locked: L10.
 
 - **G3.** The host lock is per process (`inventory/inventory.go:39`). Two
   workers can poll the same target at once (R6). D9: one worker per queue
@@ -356,8 +369,7 @@ shown it: no order so far keys on such a column.
   turns into U+FFFD (R13).
 
 G22 was measured on the netlab lab on 2026-12-06 and again, with D15, on
-2026-12-07 (L6 and L7 in `docs/netlab-testing/README.rst`). G23 was found
-there on 2026-12-07 (L9).
+2026-12-07 (L6 and L7 in `docs/netlab-testing/README.rst`).
 
 - **G22.** Orders for targets that do not answer keep the others from
   running. A failed order holds its listener for the attempt, 9 s, and for
@@ -370,15 +382,6 @@ there on 2026-12-07 (L9).
   when the 31 came first, 3 s before they would have expired. That moves
   the limit and does not remove it: every silent target still holds a
   listener for 9 s, and about three of them per listener fill the 30 s.
-- **G23.** A database that accepts the connection and then says nothing
-  stops the worker. Skogul's `sql` sender waits without a timeout, the
-  send is inside the listener, and after `Workers` orders every listener
-  waits. With the lab database paused for 92 s, ten orders polled their
-  device, and the worker then sent no request for 54 s and logged nothing
-  until the pause was over.
-  It went on by itself when the database did, and the ten results were
-  stored with the time of their poll. D12 covers a send that fails, not
-  one that does not come back (R7). Not decided what to do.
 
 ## Decisions
 
@@ -472,3 +475,22 @@ in `GLOSSARY.md` since the same day.
   `docs/netlab-testing/README.rst` saw two such on Junos 23.4, and X3
   there has a capture of a node in that state). Seen on Junos on
   2026-12-07: L7.
+- **D16 (answers G23).** A listener waits 10 s for the output to take a
+  result, then logs that and takes its next order. Made by Lasse on
+  2026-12-07. The order is acked as in D12. The send is not stopped,
+  since Skogul has no way to stop one: it goes on by itself, and the
+  result is stored if the output comes back. At most `Workers` sends wait
+  for the output at a time. A result that comes when that many wait is
+  dropped with a log line (R7), so a worker holds no more than `Workers`
+  results and database connections however long the output hangs. The
+  cost: the first `Workers` orders after the output stops each hold a
+  listener for the 10 s, and the count includes sends still inside their
+  10 s, so with five sends hung only five listeners can send at a time.
+  The limit is not a setting. Seen in lab 16 on 2026-12-07 (L10 in
+  `docs/netlab-testing/README.rst`), with the database paused and with
+  its table locked: the first ten orders took 10 s each, the rest were
+  `OK` at once with their result dropped, and the ten sends stored their
+  rows when the database answered. `statement_timeout` in the `connstr`
+  was tried there too and is not in the packaged config: at 5 s it stored
+  three of the 18 results of a 62 s lock, where the limit alone stored
+  ten.

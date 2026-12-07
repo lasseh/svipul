@@ -31,6 +31,8 @@ import (
 	"flag"
 	"fmt"
 	"net/url"
+	"sync/atomic"
+	"time"
 
 	"github.com/lasseh/svipul"
 	"github.com/telenornms/skogul"
@@ -42,11 +44,16 @@ import (
 	"github.com/lasseh/svipul/snmp"
 )
 
+// sendLimit is how long a listener waits for the output to take a result.
+// It is a variable so the tests do not have to wait.
+var sendLimit = 10 * time.Second
+
 // Collector is what the workers share: the SNMP engine that carries out the
 // orders, and the Skogul config their results leave through.
 type Collector struct {
-	Skogul *sconfig.Config // output
-	SNMP   snmp.Engine     // carries out the orders, has the cache of OMaps
+	Skogul  *sconfig.Config // output
+	SNMP    snmp.Engine     // carries out the orders, has the cache of OMaps
+	sending atomic.Int32    // sends in flight, those no listener waits for included
 }
 
 // Init reads configuration and whatnot for the collector.
@@ -81,14 +88,42 @@ func (e *Collector) Run(o *snmp.Order) error {
 	}
 	c := skogul.Container{}
 	c.Metrics = append(c.Metrics, m)
-
-	// The device answered, so the order is done. Failing it here would
-	// requeue it and poll the device again for nothing (D12).
-	err = e.Skogul.Handlers["svipul"].Handler.TransformAndSend(&c)
-	if err != nil {
-		svipul.Logf("%s: send failed: %s", o.Target, err)
-	}
+	e.send(o.Target, &c)
 	return nil
+}
+
+// send hands a result to the output and waits for it, but not past
+// sendLimit: an output that hangs would hold every listener, and no device
+// would be polled (D16). A send that is given up on goes on by itself.
+// At most Workers sends are in flight at a time. A result that comes on top
+// of that is dropped.
+//
+// The device answered, so a failed send does not fail the order: that
+// would requeue it and poll the device again for nothing (D12).
+func (e *Collector) send(target string, c *skogul.Container) {
+	for {
+		n := e.sending.Load()
+		if int(n) >= svipul.Config.Workers {
+			svipul.Logf("%s: send failed: %d sends are waiting for the output, result dropped", target, n)
+			return
+		}
+		if e.sending.CompareAndSwap(n, n+1) {
+			break
+		}
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		defer e.sending.Add(-1)
+		if err := e.Skogul.Handlers["svipul"].Handler.TransformAndSend(c); err != nil {
+			svipul.Logf("%s: send failed: %s", target, err)
+		}
+	}()
+	select {
+	case <-done:
+	case <-time.After(sendLimit):
+		svipul.Logf("%s: send not done after %v, no longer waiting for it", target, sendLimit)
+	}
 }
 
 func main() {
