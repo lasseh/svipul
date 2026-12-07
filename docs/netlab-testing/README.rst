@@ -693,7 +693,7 @@ and left with 2 on the server's jq 1.7, so its self-check passed there.
 The gomib run, 2026-12-07
 =========================
 
-Lab 14 on 2026-12-07 from 09:34 to 09:43 CET, ten listeners, RabbitMQ in
+Lab 14 on 2026-12-07 from 09:34 to 11:43 CET, ten listeners, RabbitMQ in
 a container of its own on port 5673. Two builds that differ only by the
 move to gomib: svipul at fb8fe7e (gosmi) and at 8e6fedf (gomib), each in
 a tree of its own under ``~/svipul-gomib`` on the server. Neither has
@@ -752,11 +752,36 @@ L13 T10 to T13 and L1 to L3 with gomib. Pass
 	went to IPv4 after 3 s, and straight to IPv4 the second time (L3). An
 	order without a mode was rejected (L1).
 
+L14 T14 with gomib. Pass, with nine blips and a rise at the end
+	The gomib worker, just started, from 09:43 to 11:43 (``soak.sh``,
+	``rss.sh``), with ``elements.json`` of ``docs/examples/orders/lab``
+	for each node once a minute: 1200 orders, 120 per node, all OK in the
+	end. Nine runs timed out on both tries (9 s), all on the router and
+	switch builds, and each was OK when requeued. None was dropped. As on
+	2026-12-06, no snmpget ran alongside. 1184 runs were OK in 20 to 80
+	ms and 16 in about 3 s: the eight router and switch nodes gave no
+	answer over IPv6 at the start, and again when their maps aged out,
+	and went to IPv4 (D10).
+
+	Worker RSS (``ps -o rss``) had a median of 76.2 MiB in the first ten
+	minutes, and 77.0 MiB in the last ten minutes of each hour: 75.8 in
+	the first hour, 79.0 in the second. It stayed between 76 and 78 MiB
+	from 09:47 to 11:30, across the rebuild of the maps, then rose to 81.8
+	MiB by 11:42, and was 73.0 MiB at 11:43, a minute after the last
+	order. T14 of 2026-12-06, a gosmi build, had 72.6 and 74.4 MiB. The
+	worker had seven files open in 112 of the 122 samples, and never more
+	than nine after the first. The ten maps were built at 09:43, aged out
+	at 10:43:03 and were rebuilt the next second. At the end the queue
+	was empty with nothing unacked (``svipul 0 0 1``). The samples and the
+	worker log are in ``~/svipul-gomib/gomib/results/soak``.
+
 Not tested
 ==========
 
 - The worker with gomib, D15 and D16 together, as main has it. L11 to
-  L13 ran a build without D15 and D16.
+  L14 ran a build without D15 and D16.
+- What raised the worker's memory in the last twelve minutes of L14, and
+  whether it would have gone on rising. No heap profile was taken.
 
 - A node that answers over IPv6 and then stops, and an agent that answers
   the first request with an error. Tests in ``snmp/family_test.go`` cover
