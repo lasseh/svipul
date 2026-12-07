@@ -88,7 +88,9 @@ replaceable. Anything that needs knowledge of the wider system stays outside it.
   intentional flooding") and feature list.*
 - **R7. Drop work rather than pile it up.** A failed order is requeued once
   after a random 1–10 s delay, then dropped. An order whose target gave no
-  answer at all is dropped at once (D15). Orders are not persistent:
+  answer at all is dropped at once (D15), and so is a result when
+  `Workers` sends already wait for the output (D16). Orders are not
+  persistent:
   `svipul-addjob` publishes them with a TTL (default 30 s) and without the
   persistent flag, and a worker prefetches only `Workers+1` messages. The
   queue itself is declared durable, only because RabbitMQ 4.4 refuses a queue
@@ -378,7 +380,7 @@ there on 2026-12-07 (L9).
   until the pause was over.
   It went on by itself when the database did, and the ten results were
   stored with the time of their poll. D12 covers a send that fails, not
-  one that does not come back (R7). Not decided what to do.
+  one that does not come back (R7). D16 gives the send a time limit.
 
 ## Decisions
 
@@ -472,3 +474,15 @@ in `GLOSSARY.md` since the same day.
   `docs/netlab-testing/README.rst` saw two such on Junos 23.4, and X3
   there has a capture of a node in that state). Seen on Junos on
   2026-12-07: L7.
+- **D16 (answers G23).** A listener waits 10 s for the output to take a
+  result, then logs that and takes its next order. Made by Lasse on
+  2026-12-07. The order is acked as in D12. The send is not stopped,
+  since Skogul has no way to stop one: it goes on by itself, and the
+  result is stored if the output comes back. At most `Workers` sends wait
+  for the output at a time. A result that comes when that many wait is
+  dropped with a log line (R7), so a worker holds no more than `Workers`
+  results and database connections however long the output hangs. The
+  cost: the first `Workers` orders after the output stops each hold a
+  listener for the 10 s, and the count includes sends still inside their
+  10 s, so with five sends hung only five listeners can send at a time.
+  The limit is not a setting.

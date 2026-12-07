@@ -85,7 +85,9 @@ current version do not.
 A request has failed when the device gave no usable answer. A result that
 cannot be sent on, for example because the database is down, is not a
 failed request: the worker logs it, the result is lost, and the device is
-not asked again.
+not asked again. The worker waits 10 seconds for a result to be taken.
+After that it goes on with the next order, and the result is stored if
+what it was sent to comes back.
 
 The exception is a request that got no answer from the device at all. It
 is not retried: the worker waited 9 seconds or more to find that out, and a
