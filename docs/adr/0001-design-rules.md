@@ -428,18 +428,20 @@ in `GLOSSARY.md` since the same day.
 - **D12 (answers G21).** A result that cannot be sent does not fail its
   order. The order is acked and the failed send is logged. That sample is
   lost, and the next order repairs it (R7).
-- **D13.** The tag `dictsplit` adds in the packaged output config is named
-  `ifIndex`, for what it holds. It was `ifName`, beside a field of that
-  name that holds the name (T15 in `docs/netlab-testing/README.rst`).
+- **D13.** The tag `dictsplit` adds is named `element`, in the packaged
+  output config and in the two configs for junos-telemetry. Made by Lasse
+  on 2026-12-07. `dictsplit` makes the tag from each top-level key of the
+  result's data. `make agenttest` shows what that is: the element's key
+  for a GetElements order (`eth0`, or an address with the key
+  `ipAdEntAddr`), the index for a walk without a key, and `0` for a GET
+  of `sysName.0`. The name was `ifName` in the packaged config, beside a
+  field of that name, and `ifIndex` in the other two. Nothing reads the
+  tag: the query for junos-telemetry's database takes the name from the
+  data.
 
-  Not changed. Claude found after the decision, on 2026-12-06, that T15
-  had it wrong, so D13 waits for Lasse again. `dictsplit` makes the tag
-  from each top-level key of the result's data. `make agenttest` shows
-  the name there for an order with a key (`eth0` for a GetElements order,
-  an address for one with the key `ipAdEntAddr`) and the index for a walk
-  without a key. So `ifIndex` would be the wrong name for the orders the
-  config is used with. The two configs for junos-telemetry already call
-  the tag `ifIndex`; nothing reads it there.
+  The first D13, of 2026-12-06, named the tag `ifIndex`. It rested on T15
+  in `docs/netlab-testing/README.rst`, which had what the tag holds wrong,
+  and was not built.
 - **D14 (on G18).** Lasse fixes G18 later. The bug is in Skogul's
   `dictsplit`, and nothing changes in svipul for it now. With the output
   of D8 the copies end as calls the database function skips. Seen in lab

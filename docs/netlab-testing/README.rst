@@ -498,7 +498,10 @@ T15 Pass on InfluxDB v2.10.1
 	of the result's data. In ``make agenttest`` that is the name for a
 	GetElements order (``eth0``), the index for a walk without a key
 	(``1``) and ``0`` for a GET of ``sysName.0``. Nobody has read the
-	tag's values back from the lab's InfluxDB.
+	tag's values back from the lab's InfluxDB. Since 2026-12-07 the
+	packaged config names the tag ``element`` (D13);
+	``output-influx/default.json`` here is the config of this run and
+	keeps ``ifName``.
 
 The fixes of 2026-12-06, on the lab
 ===================================
