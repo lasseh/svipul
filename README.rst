@@ -56,7 +56,9 @@ A release on GitHub holds an RPM and a tarball of the same installed
 tree, for hosts without rpm, both for x86_64. Both put the MIBs in
 ``/usr/share/svipul/mibs``, the configs in ``/etc/svipul`` and the unit
 ``svipul-snmp.service`` in ``/usr/lib/systemd/system``. The unit runs as
-user ``svipul``, which the RPM creates and a tarball install must.
+user ``svipul``. The RPM creates it and makes ``/etc/svipul/snmp.toml``,
+which holds the broker's password, ``0640 root:svipul``. A tarball
+install does both itself.
 
 To make one:
 

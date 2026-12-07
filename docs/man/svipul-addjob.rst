@@ -33,7 +33,8 @@ OPTIONS
 
 -f string
         configuration file to read (default: "/etc/svipul/snmp.toml"), the
-        one svipul-snmp(1) reads. Only ``Broker`` is used from it. The RPM
+        one svipul-snmp(1) reads. It must exist. Only ``Broker`` is used
+        from it. The RPM
         installs it readable by root and the svipul group only, since it
         holds the broker's password, so run svipul-addjob as one of those.
 

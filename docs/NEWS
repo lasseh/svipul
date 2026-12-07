@@ -16,8 +16,9 @@ Before upgrading:
 - An order without ``mode`` is rejected like bad JSON. It ran as a
   walk before (D7).
 - svipul-addjob takes the broker from the config file svipul-snmp reads,
-  ``-f``, default /etc/svipul/snmp.toml. ``-broker`` is gone: it put the
-  password on the command line. With no order file it now stops before
+  ``-f``, default /etc/svipul/snmp.toml, and like svipul-snmp it does not
+  start without that file. ``-broker`` is gone: it put the password on
+  the command line. With no order file it now stops before
   connecting; it connected and published nothing.
 
 Fixes:
