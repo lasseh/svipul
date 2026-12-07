@@ -24,9 +24,12 @@
 package snmp_test
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	"log"
+	"net/netip"
 	"os"
 	"reflect"
 	"strings"
@@ -61,10 +64,19 @@ type fakeAgent struct {
 	inGet     func() // called from inside a Get, if set
 }
 
-func (a *fakeAgent) connect(_, community string) (snmp.Session, error) {
+func (a *fakeAgent) connect(_, community string, _ bool) (snmp.Session, error) {
 	a.sessions++
 	a.community = community
 	return a, nil
+}
+
+// engine gives an Engine that talks to the fake agent and looks no name
+// up: the targets here are made up.
+func (a *fakeAgent) engine() *snmp.Engine {
+	return &snmp.Engine{
+		Connect: a.connect,
+		Resolve: func(string) ([]netip.Addr, error) { return nil, nil },
+	}
 }
 
 func (a *fakeAgent) Finalize() {
@@ -244,7 +256,7 @@ func TestRun(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			a := &fakeAgent{vars: agentVars}
-			m, err := run(t, &snmp.Engine{Connect: a.connect}, tc.order)
+			m, err := run(t, a.engine(), tc.order)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -291,7 +303,7 @@ func TestRunFails(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			a := &fakeAgent{vars: agentVars}
-			m, err := run(t, &snmp.Engine{Connect: a.connect}, tc.order)
+			m, err := run(t, a.engine(), tc.order)
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Errorf("error is %v, want one with %q", err, tc.want)
 			}
@@ -302,6 +314,50 @@ func TestRunFails(t *testing.T) {
 				t.Errorf("%d sessions opened, %d finalized", a.sessions, a.closed)
 			}
 		})
+	}
+}
+
+// Elements that match nothing are not a failed order: the map was read and
+// the names are not there. A failed order is requeued, and that asks the
+// device again for nothing (G5).
+func TestElementsMatchNothing(t *testing.T) {
+	var logged bytes.Buffer
+	was := log.Writer()
+	log.SetOutput(&logged)
+	t.Cleanup(func() { log.SetOutput(was) })
+
+	gets := 0
+	a := &fakeAgent{vars: agentVars, inGet: func() { gets++ }}
+	m, err := run(t, a.engine(),
+		`{"target": "vm-lol2", "mode": "GetElements", "oids": ["ifType"], "elements": ["^et-"]}`)
+	if err != nil {
+		t.Errorf("the order failed: %v", err)
+	}
+	if m != nil {
+		t.Errorf("got a result although nothing matched: %v", m)
+	}
+	if gets != 0 {
+		t.Errorf("%d GETs sent, want none", gets)
+	}
+	if got := logged.String(); !strings.Contains(got, "vm-lol2") || !strings.Contains(got, "no element matches") {
+		t.Errorf("log is %q, want the target and that no element matches", got)
+	}
+}
+
+// A Go caller can leave the mode out too. Run refuses that before it asks
+// for a session, so nothing reaches the device (D7).
+func TestRunRefusesNoMode(t *testing.T) {
+	a := &fakeAgent{vars: agentVars}
+	e := a.engine()
+	m, err := e.Run(snmp.Order{Target: "vm-lol1", Oids: []string{"sysName.0"}})
+	if err == nil || !strings.Contains(err.Error(), `"vm-lol1" has no mode`) {
+		t.Errorf("error is %v, want one that names the target and the missing mode", err)
+	}
+	if m != nil {
+		t.Errorf("got a result from an order without a mode: %v", m)
+	}
+	if a.sessions != 0 {
+		t.Errorf("%d sessions opened, want none", a.sessions)
 	}
 }
 
@@ -325,7 +381,7 @@ func TestMapOrders(t *testing.T) {
 		{elements, 3},
 	}
 	a := &fakeAgent{vars: agentVars}
-	e := &snmp.Engine{Connect: a.connect}
+	e := a.engine()
 	for i, s := range steps {
 		if _, err := run(t, e, s.order); err != nil {
 			t.Fatalf("step %d: %v", i, err)
@@ -343,7 +399,7 @@ func TestMapOrders(t *testing.T) {
 // The worker has a community for orders that bring none (R12).
 func TestCommunity(t *testing.T) {
 	a := &fakeAgent{vars: agentVars}
-	e := &snmp.Engine{Connect: a.connect}
+	e := a.engine()
 	if _, err := run(t, e, `{"target": "vm-lol1", "mode": "Get", "oids": ["sysName.0"]}`); err != nil {
 		t.Fatal(err)
 	}
@@ -365,7 +421,7 @@ func TestOneOrderPerTarget(t *testing.T) {
 		other = `{"target": "sw2", "mode": "Get", "oids": ["sysName.0"]}`
 	)
 	a := &fakeAgent{vars: agentVars}
-	e := &snmp.Engine{Connect: a.connect}
+	e := a.engine()
 	a.inGet = func() {
 		a.inGet = nil
 		if _, err := run(t, e, order); err == nil {
@@ -402,6 +458,16 @@ func TestExampleOrders(t *testing.T) {
 				t.Errorf("unmarshal: %v", err)
 			}
 		})
+	}
+}
+
+// The queue drops what does not decode, so this is where an order without
+// a mode ends, before anything asks the device (D7).
+func TestOrderRejectsNoMode(t *testing.T) {
+	var o snmp.Order
+	err := json.Unmarshal([]byte(`{"target": "vm-lol1", "oids": ["sysName.0"]}`), &o)
+	if err == nil || !strings.Contains(err.Error(), `"vm-lol1" has no mode`) {
+		t.Errorf("error is %v, want one that names the target and the missing mode", err)
 	}
 }
 

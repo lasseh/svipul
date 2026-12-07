@@ -237,9 +237,10 @@ T4 The interface map
 	``netlab config <file> --limit netops-router-1`` applies each one.
 
 T5 Elements that match nothing
-	``"elements": ["^nosuch-"]``. Today this fails as "GET for 0 nodes" and
-	is requeued (G5). Passes when the run shows that on Junos, or the fixed
-	behaviour once G5 is fixed. Order ``elements-nomatch``.
+	``"elements": ["^nosuch-"]``. When this was run it failed as "GET for 0
+	nodes" and was requeued (G5), and the test passed by showing that on
+	Junos. G5 is fixed since: the order is acked and logged, as L5 below
+	shows on Junos. Order ``elements-nomatch``.
 
 T6 A key other than ifName
 	bgpPeerState, bgpPeerFsmEstablishedTime and bgpPeerInUpdates with
@@ -316,6 +317,8 @@ T13 IPv6 (G7)
 	error. For the name, record which family the request used
 	(``sudo tcpdump -ni nl_mgmt_14 udp port 161``). G7 says the family
 	cannot be chosen; this shows which one is used. Order ``get-system``.
+	Since this was run, a name with both addresses is asked over IPv6
+	first (D10): L2 and L3 below.
 
 T14 Soak
 	``svipul-addjob -sleep 60s`` with one T3 order per node, for two hours,
@@ -485,7 +488,95 @@ T15 Pass on InfluxDB v2.10.1
 	That was ``influxdb:latest`` that day. Twelve ifHCInOctets points per
 	node from T3; the Counter64, Counter32 and Gauge32 values are stored as
 	``unsignedLong``, the rest as strings. The tags are ``target`` and
-	``ifName``, but the example output's ``dictsplit`` puts the ifIndex in
-	that tag, while the data has a string field ``ifName`` with the name.
-	InfluxDB 2 keeps both; 3.x is said to refuse a name used for a tag and
-	a field. Production's major is still not confirmed.
+	``ifName``, and the data has a string field ``ifName`` too. InfluxDB 2
+	keeps both; 3.x is said to refuse a name used for a tag and a field.
+	Production's major is still not confirmed.
+
+	This said until 2026-12-06 that the tag holds the ifIndex. The run
+	listed the tag keys, not their values, so it did not show that. The
+	example output's ``dictsplit`` makes the tag from each top-level key
+	of the result's data. In ``make agenttest`` that is the name for a
+	GetElements order (``eth0``), the index for a walk without a key
+	(``1``) and ``0`` for a GET of ``sysName.0``. Nobody has read the
+	tag's values back from the lab's InfluxDB.
+
+The fixes of 2026-12-06, on the lab
+===================================
+
+svipul at 2331ba2, which has the four fixes below, on labs 14 and 16 with
+ten listeners and RabbitMQ as in step 3. Run on 2026-12-06 from 23:51 to
+00:03 CET the next day. The scripts that posted the orders (``lc1.sh`` to
+``lc5.sh``), the worker logs and the captures are in
+``~/svipul/results/lab-checks`` on the server.
+``sudo tcpdump -ni nl_mgmt_14 udp port 161`` ran beside L1 to L3.
+
+L1 An order without a mode (D7). Pass
+	``{"target": "clab-ml-14-netops-router-1", "id": "no-mode", "oids":
+	["sysName.0"]}``. One log line: ``order json unmarshal: order for
+	"clab-ml-14-netops-router-1" has no mode``. No packet on UDP 161, and
+	the queue was empty afterwards, so nothing was requeued.
+
+L2 IPv6 first (D10). Pass
+	``get-system`` for ``clab-ml-14-netops-evo-1``, a name with both
+	addresses on a node that answers over IPv6. One request and one
+	answer, both over IPv6 (``fd00:df:1ab:14::8``), ``OK 0s``. T13 had
+	IPv4 for this name.
+
+L3 IPv4 when IPv6 gives no answer (D10). Pass
+	``get-system`` for ``clab-ml-14-netops-router-1``, twice. The first
+	order logged ``no answer over IPv6 (fd00:df:1ab:14::3), using IPv4
+	(192.168.14.101)`` 3 s after it started, and was ``OK 3s``. The second,
+	5 s later, went straight to IPv4: ``OK 0s``.
+
+	The capture has only the IPv4 requests. A second capture of everything
+	to and from router-5 and router-2 shows why: the server sends three
+	neighbour solicitations for the node's IPv6 address, gets no
+	advertisement, and never sends the request. All eleven vJunos-router
+	and vJunos-switch nodes of the two labs were moved to IPv4 after 3 s
+	over IPv6. The two vPTX nodes were polled over IPv6.
+
+	Two orders failed after 12 s, for netops-router-3 (in L5) and
+	netops-router-5 (in L6): after the 3 s over IPv6, the map build got no
+	answer over IPv4 either, for 9 s. Both were OK on the requeue, which
+	went straight to IPv4, and a repeat on router-5 was answered at once.
+	T11 saw the same blip on a map build for router-4, before this change.
+	All three nodes run 23.4.
+
+L4 A database that is down (D12). Pass
+	See "A database that is down" in ``junos-telemetry/README.rst``.
+
+L5 Elements that match nothing (G5). Pass
+	``elements-nomatch`` for router-1, router-3, evo-1 and switch-1. Each
+	logged ``no element matches ["^nosuch-"]`` and was ``OK``. T5 had "GET
+	for 0 nodes" and a requeue. router-3's first try is the 12 s failure
+	under L3.
+
+L6 Targets that do not answer. Measured, and a gap: G22
+	31 orders for targets that do not answer: a GET for each of
+	192.168.14.201 to .230, where there is no host, and one for
+	``clab-ml-16-r2`` with a wrong community, a name with both families.
+	Ten ``elements`` orders, one for each node of lab 14. Each mix was
+	posted by one ``svipul-addjob``, so its orders all expired 30 s after
+	the post.
+
+	==================================  ========  =======================
+	Order of the post                   Nodes OK  Seconds after the post
+	==================================  ========  =======================
+	The ten for the nodes alone         10 of 10  0 to 3; router-5 20
+	The 31 first, then the ten          0 of 10   none ran
+	Mixed, three silent to one node     6 of 10   0, 0, 10, 23, 27 and 28
+	==================================  ========  =======================
+
+	In the third row the name came first, then three silent targets and
+	one node, ten times. A silent target holds a listener for its 9 s
+	attempt (12 s the first time for the name with both families) and for
+	the 1 to 10 s the listener sleeps before the requeue. In the second
+	row the queue was empty 44 s after the post. By then twenty of the
+	silent orders had failed once and ten of those twice, and no listener
+	had been free for a node's order inside its 30 s. In the first row
+	five nodes were moved to IPv4: four were OK 3 s late, and router-5
+	failed once, as under L3.
+
+Not tested in that run: ``IPv6First=false``; a node that answers over IPv6
+and then stops; an agent that answers the first request with an error; a
+session that started with one try losing a later packet.

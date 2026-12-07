@@ -43,10 +43,16 @@ every order in ``docs/examples/orders/vm`` and prints an OK or FAIL line
 for each run. What the worker wrote ends up in ``agenttest/out``:
 ``<order>.out`` is the Skogul output and ``<order>.log`` is the log.
 
-Two orders fail against this agent, after the one requeue:
+No order ends as FAIL against this agent.
+
+``software-installed`` looks for a package in a table that is empty on
+Alpine. Nothing is wrong with the agent, so the order is OK, and the log
+says ``no element matches``. The run fails if it is not so.
+
 ``simple-hrSWRunPerMem`` asks for a process id the container does not
-have, and ``software-installed`` looks for a package in a table that is
-empty on Alpine.
+have. The agent answers, the result is empty, and Skogul refuses to send
+an empty result. The order is OK all the same, and the log says ``send
+failed``. The run fails if it is not so.
 
 ``walk-last-column`` walks vacmViewTreeFamilyStatus, the last column this
 snmpd has, so the agent answers the end of that walk with endOfMibView. It
@@ -54,6 +60,10 @@ has to be OK.
 
 ``walk-no-mib`` walks ``.1.3.6.1.4.1.2021.4``, which no bundled MIB covers.
 The run fails if a value from outside that OID comes back, or none at all.
+
+Then it posts ``docker/no-mode.json``, an order without a mode. The run
+fails unless the worker logs that it dropped the order and no listener ran
+it (``no-mode: ... order for "vm-lol1" has no mode``).
 
 After the orders it restarts RabbitMQ and posts one more order. The run
 fails unless the worker finds the broker again and runs that order

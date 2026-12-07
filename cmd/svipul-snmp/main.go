@@ -65,7 +65,8 @@ func (e *Collector) Init(sc string) error {
 }
 
 // Run carries out an order and sends the result, if the order has one, to
-// the svipul handler.
+// the svipul handler. A result that cannot be sent is logged and lost: it
+// does not fail the order.
 func (e *Collector) Run(o *snmp.Order) error {
 	m, err := e.SNMP.Run(*o)
 	if err != nil || m == nil {
@@ -74,9 +75,11 @@ func (e *Collector) Run(o *snmp.Order) error {
 	c := skogul.Container{}
 	c.Metrics = append(c.Metrics, m)
 
+	// The device answered, so the order is done. Failing it here would
+	// requeue it and poll the device again for nothing (D12).
 	err = e.Skogul.Handlers["svipul"].Handler.TransformAndSend(&c)
 	if err != nil {
-		return fmt.Errorf("send failed: %w", err)
+		svipul.Logf("%s: send failed: %s", o.Target, err)
 	}
 	return nil
 }

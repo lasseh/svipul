@@ -161,10 +161,11 @@ replaceable. Anything that needs knowledge of the wider system stays outside it.
 ### State
 
 - **R15. Worker state is a disposable cache.** Everything a worker holds
-  (OMaps, loaded MIBs, host locks) is in memory and can be rebuilt from the
-  device, the MIB files or the next order. Killing a worker loses at most the
-  orders in flight. Nothing is written to disk and no worker depends on
-  another worker's memory. A cache gets an age limit and an explicit clear.
+  (OMaps, loaded MIBs, host locks, which targets gave no answer over IPv6)
+  is in memory and can be rebuilt from the device, the MIB files or the
+  next order. Killing a worker loses at most the orders in flight. Nothing
+  is written to disk and no worker depends on another worker's memory. A
+  cache gets an age limit and an explicit clear.
   *Stated: README ("Stateless worker(s)"); `MaxMapAge`; `ClearMap`.*
 
 ### Code
@@ -258,15 +259,56 @@ Codes are not reused. Fixed, and gone from the list:
   goes in and the result comes back as a metric, so the examples in
   `docs/API.rst` are tests that need no network, broker or Skogul config.
   The worker keeps the queue and the sending. The order type is the SNMP
-  collector's own; another collector gets its own (R5, R16). G19: an OCTET
-  STRING with no DISPLAY-HINT is sent as text only if it reads as text:
-  valid UTF-8, every character printable or white space. net-snmp makes
-  that test per byte and ASCII only, so snmpwalk shows non-ASCII text as
-  Hex-STRING where svipul keeps it. Anything else is hex, the form gosmi
+  collector's own; another collector gets its own (R5, R16).
+
+  G19: an OCTET STRING with no DISPLAY-HINT is sent as text only if it reads
+  as text: valid UTF-8, every character printable or white space. net-snmp
+  makes that test per byte and ASCII only, so snmpwalk shows non-ASCII text
+  as Hex-STRING where svipul keeps it. Anything else is hex, the form gosmi
   gives without a hint (`2C 6B F5 DA 22 C0`). `lldpRemChassisId` from Junos
   arrived as `,k` and U+FFFD before. A MAC address of six printable bytes
   still reads as text. Only the subtype column tells, and reading it is
   interpretation (R13).
+
+  G6: an order without `mode` ran as a walk, because `Walk` was the zero
+  value of `Mode`. Now it does not decode, so the queue drops it like bad
+  JSON (D7), and `Run` refuses a Go caller's order without a mode before it
+  asks for a session. `make agenttest` posts such an order (`no-mode`) and
+  fails unless the worker logs which target it was for and runs nothing.
+  Seen on Junos: L1 in `docs/netlab-testing/README.rst`.
+
+  G21: a result that could not be sent failed its order, so the order was
+  requeued and the device polled a second time although it had answered.
+  Read in the code when the output for production was decided (D8). Now the
+  order is acked and the failed send is logged with the target (D12). `make
+  agenttest` fails unless `simple-hrSWRunPerMem`, whose empty result Skogul
+  refuses, has no FAIL line and a `send failed` line. Seen on Junos with
+  the database stopped for a minute: L4.
+
+  The rest of G5: a `GetElements` order whose elements match nothing failed
+  as "GET for 0 nodes" and was requeued, although nothing is wrong with the
+  device (T5 in `docs/netlab-testing/README.rst` shows that on Junos). Now
+  the order is acked, the log names the target and the elements, and nothing
+  is sent. `make agenttest` fails unless `software-installed`, whose table
+  is empty on Alpine, has no FAIL line and a `no element matches` line.
+  Seen on Junos: L5.
+
+  The address family in G7: the session was opened on the target's name, so
+  Go's resolver chose, and on the netlab lab a name with both addresses was
+  polled over IPv4 (T13 in `docs/netlab-testing/README.rst`). Now a name
+  with both families is asked over IPv6 first, with one try of 3 s. If that
+  gets nothing back, the same order runs over IPv4, and the target goes
+  straight to IPv4 until `MaxMapAge` has passed or a `ClearMap` for it
+  (D10). An agent that answers with an error has answered, and stays on
+  IPv6. A device that is down is remembered like one that is silent over
+  IPv6 only, so it is polled over IPv4 for up to that long after it is back.
+  What it costs (R8): the first order for a target that is down takes about
+  12 s, 3 s over IPv6 and then the 9 s it took before; while the target is
+  remembered it is 9 s again. A name with one family is looked up twice per
+  order now, before it was once, each lookup with a limit of 3 s.
+  `IPv6First=false` in `snmp.toml` gives the old behaviour. The tests fake
+  the resolver and the device (`snmp/family_test.go`); seen on Junos in
+  L2 and L3.
 
 - **G3.** The host lock is per process (`inventory/inventory.go:39`). Two
   workers can poll the same target at once (R6). D9: one worker per queue
@@ -275,18 +317,8 @@ Codes are not reused. Fixed, and gone from the list:
   is dropped after one retry; both are only logged. kly lists better error
   reporting as future work (`docs/API.rst`). By R3 a failure report leaves
   through Skogul like any other result.
-- **G5.** A `GetElements` order whose elements match nothing fails as "GET for
-  0 nodes" and is retried, although nothing is wrong with the device.
-- **G6.** An order without `mode` runs as `Walk`, the slowest mode, because it
-  is the zero value of `Mode` (`snmp/snmp.go:320`) (R8). D7 decides what it
-  does instead.
-- **G7.** SNMP v2c on UDP/161 is hard-coded (`session/session.go:47-50`). The
-  transport is fixed to `udp`, so the address family cannot be chosen per
-  order or per worker. On the netlab lab (2026-12-06, T13 in
-  `docs/netlab-testing/README.rst`) a name with both addresses was polled
-  over IPv4: the static binary uses Go's own resolver, which puts IPv4 ahead
-  of ULA IPv6 (RFC 6724). An IPv6 literal works. D10 decides the address
-  family, D11 the version.
+- **G7.** SNMP v2c on UDP/161 is hard-coded (`session/session.go`). It
+  stays the only version: no device needs SNMPv3 (D11).
 
 G16 is a bug found on 2026-12-05, while the decoding moved into `smierte`.
 It is older than that move.
@@ -323,16 +355,16 @@ shown it: no order so far keys on such a column.
   a column of bytes, `lldpRemChassisId` say, would get names that JSON
   turns into U+FFFD (R13).
 
-G21 was read in the code on 2026-12-06, when the output for production was
-decided (D8). No run has shown it: `docs/netlab-testing/junos-telemetry/`
-lists the database being down as not tested.
+G22 was measured on the netlab lab on 2026-12-06 (L6 in
+`docs/netlab-testing/README.rst`).
 
-- **G21.** A result that cannot be sent fails its order
-  (`cmd/svipul-snmp/main.go`, `Collector.Run`), and a failed order is
-  requeued. So the device is polled a second time although it answered,
-  and the listener sleeps 1–10 s first (R7). With the `sql` sender that is
-  every order while the database is down. D12 decides what it does
-  instead.
+- **G22.** Orders for targets that do not answer keep the others from
+  running. A failed order holds its listener for the attempt, 9 s, and for
+  the 1–10 s sleep before its one requeue (R7). With ten listeners, 31
+  such orders posted ahead of orders for ten nodes that answer held every
+  listener past the 30 s an order has: none of the ten ran. Mixed three to
+  one, six of ten ran, the last after 28 s. A name with both address
+  families adds 3 s the first time (D10). Not decided what to do.
 
 ## Decisions
 
@@ -367,12 +399,13 @@ in `GLOSSARY.md` since the same day.
   logged, and not retried. It ran as a walk only because `Walk` is the
   first value of `Mode`. No doc gave mode a default, and a walk is the
   dearest way to read a field that was left out (R8). R9 stands: mode is
-  what the order asks for, not a knob. Not built yet.
+  what the order asks for, not a knob.
 - **D8.** In production the results go to junos-telemetry's database,
   through Skogul's `sql` sender, as tested in lab 16
   (`docs/netlab-testing/junos-telemetry/`). InfluxDB is not a target.
-  The output config is `docs/examples/output-junos-telemetry/`. It has
-  not run, and junos-telemetry needs the changes listed under "Before
+  The output config is `docs/examples/output-junos-telemetry/`. It ran
+  against the lab copy of the database on 2026-12-06 ("The production
+  config" there). junos-telemetry needs the changes listed under "Before
   production" there first.
 - **D9 (answers G3, for now).** One worker per queue. Capacity comes from
   `Workers`, the number of listeners in it. R1 still means capacity to
@@ -386,17 +419,25 @@ in `GLOSSARY.md` since the same day.
   Only an answer shows that a device can be reached over UDP. This is one
   setting in `snmp.toml`, on by default (R19). There is no order field: an
   issuer that wants one family for a device sends the address as the
-  target. Not built yet.
+  target.
 - **D11.** SNMP v2c is the only version. No device needs SNMPv3, so that
   half of G7 stays a gap and nothing is built for it (D4).
 - **D12 (answers G21).** A result that cannot be sent does not fail its
   order. The order is acked and the failed send is logged. That sample is
-  lost, and the next order repairs it (R7). Not built yet.
+  lost, and the next order repairs it (R7).
 - **D13.** The tag `dictsplit` adds in the packaged output config is named
   `ifIndex`, for what it holds. It was `ifName`, beside a field of that
-  name that holds the name (T15 in `docs/netlab-testing/README.rst`). Not
-  changed yet.
+  name that holds the name (T15 in `docs/netlab-testing/README.rst`).
+
+  Not changed. Claude found after the decision, on 2026-12-06, that T15
+  had it wrong, so D13 waits for Lasse again. `dictsplit` makes the tag
+  from each top-level key of the result's data. `make agenttest` shows
+  the name there for an order with a key (`eth0` for a GetElements order,
+  an address for one with the key `ipAdEntAddr`) and the index for a walk
+  without a key. So `ifIndex` would be the wrong name for the orders the
+  config is used with. The two configs for junos-telemetry already call
+  the tag `ifIndex`; nothing reads it there.
 - **D14 (on G18).** Lasse fixes G18 later. The bug is in Skogul's
   `dictsplit`, and nothing changes in svipul for it now. With the output
-  of D8 the copies end as calls the database function skips. That is read
-  in the code, not run.
+  of D8 the copies end as calls the database function skips. Seen in lab
+  16 on 2026-12-06: a walk keyed on OIDs was OK and wrote no row.

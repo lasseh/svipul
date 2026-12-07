@@ -28,3 +28,7 @@
 # MaxMapAge        time.Duration, how long maps are cached
 #MaxMapAge="1h"
 
+# IPv6First        bool, ask a target name that has both an IPv6 and an IPv4
+# address over IPv6 first, and over IPv4 if that gets no answer
+#IPv6First=true
+

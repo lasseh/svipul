@@ -82,6 +82,11 @@ between 1 and 10 seconds later. There is no guarantee that the request will
 succeed after this. Future version may provide better error reporting, but
 current version do not.
 
+A request has failed when the device gave no usable answer. A result that
+cannot be sent on, for example because the database is down, is not a
+failed request: the worker logs it, the result is lost, and the device is
+not asked again.
+
 An order is expressed as a JSON object.
 
 All possible fields in an order are::
@@ -90,12 +95,22 @@ All possible fields in an order are::
 	Oids      []string // OIDs, also accepts logical names (e.g.: ifName)
 	Elements  []string // Elemnts, if GetElements mode. Elements == interfaces (could be other in the future)
 	Key       string   // Map key to use for looking up elements
-	Mode      Mode     // What mode to use
+	Mode      Mode     // What mode to use, required
 	Community string   `json:",omitempty"` // Community to use, blank == figure it out yourself/use default (meaning depends on issuer)
 	ID        string   `json:",omitempty"`
 	Result    ResolveM // Auto (default) = resolve based on input, OID = leave OIDs unresolved, Resolve = try to resolve
 
 Target, Oids and Community is considered sufficiently explained above.
+
+A target is a name or an address. A name that has both an IPv6 and an IPv4
+address is asked over IPv6 first, once, with a timeout of 3 seconds. If
+nothing comes back, the same request is carried out over IPv4, and the
+worker goes straight to IPv4 for that target for the time ``MaxMapAge``
+sets, an hour by default, or until a ClearMap for it. An answer that is an
+error is an answer: the request fails and is not sent again over IPv4. To
+choose the address family yourself, use the address as the target. With
+``IPv6First=false`` in the worker's configuration the system's resolver
+chooses, as it did before.
 
 ID is reflected back into the metadata of the result and has no other
 function than to allow a caller to identify the result of its request.
@@ -111,6 +126,10 @@ are::
 	ClearMap                // Clear the OMap cache
 
 The JSON representation is case in-sensitive.
+
+Every order has to have a mode. An order without one is treated like JSON
+that does not parse: the worker logs it and drops it. It is not run and not
+retried.
 
 Output
 ------
@@ -423,7 +442,11 @@ example, only a single device matched.
 Each element is a regular expression and is not anchored: ``e`` matches
 every name with an e in it, ``^e`` only those that start with one. An
 order with an element that is not a valid regular expression fails, and
-so does a GetElements order with no elements at all.
+so does a GetElements order with no elements at all. An order whose
+elements match no name on the device does not fail: the worker logs that
+nothing matched and sends no result. The names are those of the cached
+map, so a name newer than the map is not matched until the map is built
+again (see BuildMap and ClearMap below).
 
 An other example, using ``hrSWInstalledTable``::
 
@@ -515,6 +538,8 @@ Parameters used: `Target`, `Community`, `Key`
 
 Explicitly clears the map cache for a target/key combination. The opposite
 of what BuildMap does. Without a key, every map of the target is cleared.
+With or without a key, the worker also forgets that the target gave no
+answer over IPv6, and tries IPv6 first again.
 
 Example::
 

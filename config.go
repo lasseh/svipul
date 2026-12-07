@@ -39,6 +39,7 @@ type conf struct {
 	OutputConfig     string
 	Broker           string
 	MaxMapAge        time.Duration
+	IPv6First        bool
 }
 
 // Config is the configuration in use. It starts as the defaults below and
@@ -49,6 +50,7 @@ var Config = conf{
 	Debug:            false,
 	MibPaths:         []string{"mibs/modules"},
 	MaxMapAge:        time.Second * 3600,
+	IPv6First:        true,
 	Broker:           "amqp://guest:guest@localhost:5672/",
 	OutputConfig:     "/etc/svipul/output.d/",
 	MibModules: []string{

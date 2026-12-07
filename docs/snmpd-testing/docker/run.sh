@@ -58,6 +58,36 @@ if [ "$in" -eq 0 ] || [ "$in" -ne "$all" ]; then
 	exit 1
 fi
 
+# simple-hrSWRunPerMem asks for a process the agent does not have. The
+# result is empty and Skogul refuses to send it. The device answered, so
+# the order is OK all the same, and the log says what was not sent.
+log=$out/simple-hrSWRunPerMem.log
+if grep ' FAIL ' "$log" || ! grep 'send failed' "$log" | sed 's/^/simple-hrSWRunPerMem: /' | grep .; then
+	echo "simple-hrSWRunPerMem: want no FAIL line and a 'send failed' line" >&2
+	exit 1
+fi
+
+# software-installed looks for a package in a table that is empty on
+# Alpine. Nothing is wrong with the agent, so the order is OK, and the log
+# says that nothing matched.
+log=$out/software-installed.log
+if grep ' FAIL ' "$log" || ! grep 'no element matches' "$log" | sed 's/^/software-installed: /' | grep .; then
+	echo "software-installed: want no FAIL line and a 'no element matches' line" >&2
+	exit 1
+fi
+
+# An order without a mode is dropped where it is decoded: the log says so,
+# and no listener runs it.
+docker compose exec -T worker /svipul/svipul-addjob -broker "$broker" docs/snmpd-testing/docker/no-mode.json 2>/dev/null
+settle
+docker logs "$worker" 2>&1 >/dev/null | tail -n +$((seen_log + 1)) >"$out/no-mode.log"
+seen_log=$(docker logs "$worker" 2>&1 >/dev/null | wc -l)
+if ! grep 'order for "vm-lol1" has no mode' "$out/no-mode.log" | sed 's/^/no-mode: /' | grep . ||
+	grep -E ' (OK|FAIL) ' "$out/no-mode.log"; then
+	echo "no-mode: the order was not dropped where it is decoded" >&2
+	exit 1
+fi
+
 # The worker has to find the broker again on its own after a restart, and
 # run an order posted after it.
 docker compose restart rabbitmq

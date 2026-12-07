@@ -26,6 +26,7 @@
 package session
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -35,23 +36,51 @@ import (
 	"github.com/lasseh/svipul/smierte"
 )
 
+// ErrNoAnswer is in the error of a request that got nothing back on a
+// session where nothing has answered yet: the target may not be reachable
+// this way at all.
+var ErrNoAnswer = errors.New("no answer")
+
 // Session is an SNMP connection to one target.
 type Session struct {
 	S         *gosnmp.GoSNMP
 	Target    string
 	Community string
+	answered  bool // a request has been answered on this session
 }
 
-func (s *Session) init() error {
+// unanswered marks the error of a request that got nothing back, as long
+// as nothing has answered on the session.
+func (s *Session) unanswered(err error) error {
+	if s.answered {
+		return err
+	}
+	return fmt.Errorf("%w (%w)", err, ErrNoAnswer)
+}
+
+// heard notes that a request was answered. A session that started with one
+// try per request retries like any other from here: see NewSession.
+func (s *Session) heard() {
+	s.answered = true
+	s.S.Retries = retries
+}
+
+// retries is how many times a request is sent again when nothing answers.
+const retries = 1
+
+func (s *Session) init(once bool) error {
 	gs := gosnmp.GoSNMP{
 		Port:               161,
 		Transport:          "udp",
 		Community:          s.Community,
 		Version:            gosnmp.Version2c,
 		Timeout:            time.Duration(3) * time.Second,
-		Retries:            1,
+		Retries:            retries,
 		ExponentialTimeout: true,
 		MaxOids:            gosnmp.MaxOids,
+	}
+	if once {
+		gs.Retries = 0
 	}
 	gs.Target = s.Target
 	err := gs.Connect()
@@ -59,6 +88,7 @@ func (s *Session) init() error {
 		return fmt.Errorf("snmp connect: %w", err)
 	}
 	s.S = &gs
+	svipul.Debugf("%s: session to %s", s.Target, gs.Conn.RemoteAddr())
 	return nil
 }
 
@@ -104,8 +134,9 @@ func (s *Session) get(oids []string, cb func(pdu gosnmp.SnmpPDU) error) error {
 	originals := oids
 	result, err := s.S.Get(oids)
 	if err != nil {
-		return fmt.Errorf("Get failed: %w", err)
+		return fmt.Errorf("Get failed: %w", s.unanswered(err))
 	}
+	s.heard()
 	if result.Error != gosnmp.NoError {
 		return fmt.Errorf("response error: %s", result.Error)
 	}
@@ -156,8 +187,9 @@ func (s *Session) BulkWalk(nodes []smierte.Node, cb func(pdu gosnmp.SnmpPDU) err
 		revmap := make(map[string]string)
 		result, err := s.S.GetBulk(oids, 0, 10)
 		if err != nil {
-			return fmt.Errorf("GetBulk failed after %d iterations: %w", iterations, err)
+			return fmt.Errorf("GetBulk failed after %d iterations: %w", iterations, s.unanswered(err))
 		}
+		s.heard()
 		oids = make([]string, 0, 5)
 		if result.Error != gosnmp.NoError {
 			return fmt.Errorf("response error: %s", result.Error)
@@ -196,12 +228,15 @@ func (s *Session) BulkWalk(nodes []smierte.Node, cb func(pdu gosnmp.SnmpPDU) err
 	return nil
 }
 
-// NewSession connects to target with the given community.
-func NewSession(target, community string) (*Session, error) {
+// NewSession connects to target with the given community. With once, a
+// request that gets no answer is not sent again, until something has
+// answered: from then on the session retries like any other. That is for
+// a target that may not be reachable this way at all (D10).
+func NewSession(target, community string, once bool) (*Session, error) {
 	var s Session
 	s.Target = target
 	s.Community = community
-	err := s.init()
+	err := s.init(once)
 	if err != nil {
 		return nil, err
 	}

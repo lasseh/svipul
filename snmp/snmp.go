@@ -30,7 +30,10 @@ package snmp
 import (
 	"encoding/json"
 	"fmt"
+	"net/netip"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/gosnmp/gosnmp"
 	"github.com/lasseh/svipul"
@@ -54,9 +57,16 @@ type task struct {
 type Engine struct {
 	maps omap.Cache // looked up/built omaps
 
+	mu      sync.Mutex
+	silent6 map[string]time.Time // targets that gave no answer over IPv6, and when
+
 	// Connect opens the session an order is carried out over. Leave it nil
 	// for session.NewSession. The tests put a fake agent here.
-	Connect func(target, community string) (Session, error)
+	Connect func(target, community string, once bool) (Session, error)
+
+	// Resolve gives the addresses of a target that is a name. Leave it nil
+	// for the system's resolver. The tests put a fake one here.
+	Resolve func(name string) ([]netip.Addr, error)
 }
 
 // Session is the SNMP an order is carried out over: one connection to one
@@ -68,21 +78,25 @@ type Session interface {
 	Finalize()
 }
 
-func (e *Engine) connect(target, community string) (Session, error) {
+func (e *Engine) connect(target, community string, once bool) (Session, error) {
 	if e.Connect != nil {
-		return e.Connect(target, community)
+		return e.Connect(target, community, once)
 	}
-	return session.NewSession(target, community)
+	return session.NewSession(target, community, once)
 }
 
 // Run starts an SNMP session for a target and collects the specified oids.
 // If the order has a key or elements, it uses an omap, building it on
 // demand. The result is handed back, not sent anywhere. BuildMap and
-// ClearMap have no result: for them the metric is nil.
+// ClearMap have no result: for them the metric is nil. The same holds for
+// a GetElements order whose elements match nothing.
 //
 // TODO: This needs to be split up and possibly refactored. It's a bit of a
 // beast.
 func (e *Engine) Run(o Order) (*skogul.Metric, error) { //nolint:gocritic // hugeParam: by value, Run defaults o.Key on its own copy
+	if o.Mode == 0 {
+		return nil, fmt.Errorf("order for %q has no mode", o.Target)
+	}
 	host, err := inventory.LockHost(o.Target)
 	if err != nil {
 		return nil, fmt.Errorf("unable to acquire host lock: %w", err)
@@ -90,6 +104,7 @@ func (e *Engine) Run(o Order) (*skogul.Metric, error) { //nolint:gocritic // hug
 	defer host.Unlock()
 	if o.Mode == ClearMap {
 		e.maps.Clear(o.Target, o.Key)
+		e.forgetSilent6(o.Target)
 		return nil, nil
 	}
 	// Without this the order would end as a GET for 0 nodes. It also
@@ -106,7 +121,7 @@ func (e *Engine) Run(o Order) (*skogul.Metric, error) { //nolint:gocritic // hug
 	if o.Community != "" {
 		community = o.Community
 	}
-	sess, err := e.connect(o.Target, community)
+	sess, err := e.open(o.Target, community)
 	if err != nil {
 		return nil, fmt.Errorf("session creation failed: %w", err)
 	}
@@ -163,6 +178,12 @@ func (e *Engine) Run(o Order) (*skogul.Metric, error) { //nolint:gocritic // hug
 		idxs, err = t.OMap.Indexes(o.Elements)
 		if err != nil {
 			return nil, err
+		}
+		// Nothing is wrong with the device: the map was read and the names
+		// are not there. Failing the order would only ask it again (G5).
+		if len(idxs) == 0 {
+			svipul.Logf("%s: no element matches %q", o.Target, o.Elements)
+			return nil, nil
 		}
 		nym := make([]smierte.Node, 0, len(m)*len(idxs))
 		for _, oid := range m {
@@ -258,7 +279,7 @@ type Order struct {
 	Oids      []string // OIDs, also accepts logical names (e.g.: ifName)
 	Elements  []string // Elemnts, if GetElements mode. Elements == interfaces (could be other in the future)
 	Key       string   // Map key to use for looking up elements
-	Mode      Mode     // What mode to use
+	Mode      Mode     // What mode to use, required
 	Community string   `json:",omitempty"` // Community to use, blank == figure it out yourself/use default (meaning depends on issuer)
 	ID        string   `json:",omitempty"`
 	Result    ResolveM // Auto (default) = resolve based on input, OID = leave OIDs unresolved, Resolve = try to resolve
@@ -266,6 +287,19 @@ type Order struct {
 
 func (o Order) String() string {
 	return o.Target
+}
+
+// UnmarshalJSON reads an order, and refuses one without a mode. The queue
+// drops what does not decode, so such an order never reaches a device (D7).
+func (o *Order) UnmarshalJSON(b []byte) error {
+	type plain Order // has no UnmarshalJSON, so this does not call itself
+	if err := json.Unmarshal(b, (*plain)(o)); err != nil {
+		return err
+	}
+	if o.Mode == 0 {
+		return fmt.Errorf("order for %q has no mode", o.Target)
+	}
+	return nil
 }
 
 // ResolveM is how the OIDs in a result are written.
@@ -315,13 +349,14 @@ func (r ResolveM) MarshalJSON() ([]byte, error) {
 // Mode is what an order asks for.
 type Mode int
 
-// What an order can have as Mode.
+// What an order can have as Mode. The zero value is none of them: an order
+// has to say what it asks for (D7).
 const (
-	Walk        Mode = iota // Do a walk
-	Get                     // Get just these oids
-	GetElements             // Get these specific oids, but per elements
-	BuildMap                // Build an OMap
-	ClearMap                // Clear the OMap cache
+	Walk        Mode = iota + 1 // Do a walk
+	Get                         // Get just these oids
+	GetElements                 // Get these specific oids, but per elements
+	BuildMap                    // Build an OMap
+	ClearMap                    // Clear the OMap cache
 )
 
 // UnmarshalJSON reads a Mode from its name. Case does not matter.
