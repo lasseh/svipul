@@ -53,7 +53,7 @@ var sendLimit = 10 * time.Second
 type Collector struct {
 	Skogul  *sconfig.Config // output
 	SNMP    snmp.Engine     // carries out the orders, has the cache of OMaps
-	sending atomic.Int32    // sends the output has not answered yet
+	sending atomic.Int32    // sends in flight, those no listener waits for included
 }
 
 // Init reads configuration and whatnot for the collector.
@@ -95,16 +95,21 @@ func (e *Collector) Run(o *snmp.Order) error {
 // send hands a result to the output and waits for it, but not past
 // sendLimit: an output that hangs would hold every listener, and no device
 // would be polled (D16). A send that is given up on goes on by itself.
-// Workers of them can wait at a time. With that many waiting, a result is
-// dropped.
+// At most Workers sends are in flight at a time. A result that comes on top
+// of that is dropped.
 //
 // The device answered, so a failed send does not fail the order: that
 // would requeue it and poll the device again for nothing (D12).
 func (e *Collector) send(target string, c *skogul.Container) {
-	if waiting := e.sending.Add(1); int(waiting) > svipul.Config.Workers {
-		e.sending.Add(-1)
-		svipul.Logf("%s: send failed: %d sends are waiting for the output, result dropped", target, waiting-1)
-		return
+	for {
+		n := e.sending.Load()
+		if int(n) >= svipul.Config.Workers {
+			svipul.Logf("%s: send failed: %d sends are waiting for the output, result dropped", target, n)
+			return
+		}
+		if e.sending.CompareAndSwap(n, n+1) {
+			break
+		}
 	}
 	done := make(chan struct{})
 	go func() {

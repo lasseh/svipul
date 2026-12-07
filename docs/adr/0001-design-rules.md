@@ -311,6 +311,17 @@ Codes are not reused. Fixed, and gone from the list:
   `IPv6First=false` in `snmp.toml` gives the old behaviour. The tests fake
   the resolver and the device (`snmp/family_test.go`); seen on Junos in
   L2 and L3, and with the setting off in L8.
+- 2026-12-07: G23. A database that accepted the connection and then said
+  nothing stopped the worker. Skogul's `sql` sender waits without a
+  timeout, the send was inside the listener, and after `Workers` orders
+  every listener waited. With the lab database paused for 92 s, ten orders
+  polled their device, and the worker then sent no request for 54 s and
+  logged nothing until the pause was over (L9 in
+  `docs/netlab-testing/README.rst`). D12 covers a send that fails, not one
+  that does not come back. Now a listener waits 10 s for the send and
+  takes its next order (D16). `TestRunDoesNotWaitForAStuckOutput` in
+  `cmd/svipul-snmp` has an output that takes a result and says nothing.
+  Seen with the database paused and with its table locked: L10.
 
 - **G3.** The host lock is per process (`inventory/inventory.go:39`). Two
   workers can poll the same target at once (R6). D9: one worker per queue
@@ -358,8 +369,7 @@ shown it: no order so far keys on such a column.
   turns into U+FFFD (R13).
 
 G22 was measured on the netlab lab on 2026-12-06 and again, with D15, on
-2026-12-07 (L6 and L7 in `docs/netlab-testing/README.rst`). G23 was found
-there on 2026-12-07 (L9).
+2026-12-07 (L6 and L7 in `docs/netlab-testing/README.rst`).
 
 - **G22.** Orders for targets that do not answer keep the others from
   running. A failed order holds its listener for the attempt, 9 s, and for
@@ -372,16 +382,6 @@ there on 2026-12-07 (L9).
   when the 31 came first, 3 s before they would have expired. That moves
   the limit and does not remove it: every silent target still holds a
   listener for 9 s, and about three of them per listener fill the 30 s.
-- **G23.** A database that accepts the connection and then says nothing
-  stops the worker. Skogul's `sql` sender waits without a timeout, the
-  send is inside the listener, and after `Workers` orders every listener
-  waits. With the lab database paused for 92 s, ten orders polled their
-  device, and the worker then sent no request for 54 s and logged nothing
-  until the pause was over.
-  It went on by itself when the database did, and the ten results were
-  stored with the time of their poll. D12 covers a send that fails, not
-  one that does not come back (R7). D16 gives the send a time limit, and
-  with it every order polled its device through the same pause (L10).
 
 ## Decisions
 
@@ -491,5 +491,6 @@ in `GLOSSARY.md` since the same day.
   its table locked: the first ten orders took 10 s each, the rest were
   `OK` at once with their result dropped, and the ten sends stored their
   rows when the database answered. `statement_timeout` in the `connstr`
-  was tried there too and is not in the packaged config: at 5 s it lost
-  every result of the lock, where the limit alone stored ten.
+  was tried there too and is not in the packaged config: at 5 s it stored
+  three of the 18 results of a 62 s lock, where the limit alone stored
+  ten.

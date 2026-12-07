@@ -78,8 +78,6 @@ const brokenOutput = `{
 	"senders": {"broken": {"type": "forwardfail", "next": "nowhere"}, "nowhere": {"type": "null"}}
 }`
 
-// The device answered, so the order is done whatever the output does. A
-// failed order is requeued, and that polls the device again (D12).
 // sysNameOrder is the order these tests run. It loads the MIB the order
 // needs.
 func sysNameOrder(t *testing.T) *snmp.Order {
@@ -90,6 +88,8 @@ func sysNameOrder(t *testing.T) *snmp.Order {
 	return &snmp.Order{Target: "sw1", Mode: snmp.Get, Oids: []string{"sysName.0"}}
 }
 
+// The device answered, so the order is done whatever the output does. A
+// failed order is requeued, and that polls the device again (D12).
 func TestRunAcksWhenSendFails(t *testing.T) {
 	out, err := sconfig.Bytes([]byte(brokenOutput))
 	if err != nil {
@@ -212,6 +212,10 @@ func TestRunDoesNotWaitForAStuckOutput(t *testing.T) {
 	for range 3 {
 		run()
 	}
+	// A send that was given up on may not have reached the output yet.
+	for start := time.Now(); output.got.Load() < 2 && time.Since(start) < 5*time.Second; {
+		time.Sleep(time.Millisecond)
+	}
 	if got := output.got.Load(); got != 2 {
 		t.Errorf("the output was handed %d results, want 2: one for each listener", got)
 	}
@@ -221,9 +225,10 @@ func TestRunDoesNotWaitForAStuckOutput(t *testing.T) {
 	}
 
 	close(output.release)
-	for start := time.Now(); output.got.Load() < 3; run() {
+	for start := time.Now(); output.got.Load() < 3; time.Sleep(time.Millisecond) {
 		if time.Since(start) > 5*time.Second {
 			t.Fatal("no result reached the output after it came back")
 		}
+		run()
 	}
 }
