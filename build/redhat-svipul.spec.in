@@ -13,7 +13,7 @@ BuildArch:      xxARCHxx
 # Since we download go manually and not through yum,
 # the version won't be registered as installed.
 #BuildRequires:  go >= 1.13
-BuildRequires:  python3-docutils, systemd-units
+BuildRequires:  python3-docutils, systemd-rpm-macros
 
 
 %description
@@ -47,6 +47,9 @@ exit 0
 %preun
 %systemd_preun %{name}-snmp.service
 
+%postun
+%systemd_postun_with_restart %{name}-snmp.service
+
 
 %files
 %license LICENSE
@@ -57,7 +60,10 @@ exit 0
 %docdir %{_defaultdocdir}/%{name}-%{version}
 %{_defaultdocdir}/%{name}-%{version}
 %{_unitdir}/%{name}-snmp.service
-%config %{_sysconfdir}/%{name}/output.d/default.json
+%{_datadir}/%{name}
+%config(noreplace) %{_sysconfdir}/%{name}/output.d/default.json
+# It holds the broker's password and the community.
+%config(noreplace) %attr(0640,root,svipul) %{_sysconfdir}/%{name}/snmp.toml
 
 
 

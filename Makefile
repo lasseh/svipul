@@ -6,7 +6,8 @@ PREFIX=/usr/local
 DOCDIR=${PREFIX}/share/doc/svipul
 
 GIT_DESCRIBE:=$(shell git describe --always --tag --dirty)
-VERSION_NO=$(shell echo ${GIT_DESCRIBE} | sed s/[v-]//g)
+# v0.1.2-1-gd00c0c1 gives 0.1.2.1.gd00c0c1: newer than 0.1.2, older than 0.1.3
+VERSION_NO=$(shell echo ${GIT_DESCRIBE} | sed 's/^v//; s/-/./g')
 OS:=$(shell uname -s | tr A-Z a-z)
 ARCH:=$(shell uname -m)
 
@@ -20,11 +21,11 @@ all: binaries man
 
 svipul-snmp: $(wildcard *.go */*.go */*/*.go go.mod)
 	@echo 🤸 go build !
-	@go build -ldflags "-X main.versionNo=${VERSION_NO}" -o svipul-snmp ./cmd/svipul-snmp
+	@CGO_ENABLED=0 go build -ldflags "-X main.versionNo=${VERSION_NO}" -o svipul-snmp ./cmd/svipul-snmp
 
 svipul-addjob: $(wildcard *.go */*.go */*/*.go go.mod)
 	@echo 🤸 go build addjobb !
-	@go build -ldflags "-X main.versionNo=${VERSION_NO}" -o svipul-addjob ./cmd/svipul-addjob
+	@CGO_ENABLED=0 go build -ldflags "-X main.versionNo=${VERSION_NO}" -o svipul-addjob ./cmd/svipul-addjob
 
 %.1: docs/man/%.rst
 	@echo 🎢 Generating man-file $@
@@ -34,7 +35,7 @@ notes: docs/NEWS
 	@echo ⛲ Extracting release notes.
 	@./build/release-notes.sh $$(echo ${GIT_DESCRIBE} | sed s/-dirty//) > notes
 
-install: svipul-snmp svipul-addjob
+install: binaries man
 	@echo 🙅 Installing
 	@install -D -m 0755 svipul-snmp ${DESTDIR}${PREFIX}/bin/svipul-snmp
 	@install -D -m 0755 svipul-addjob ${DESTDIR}${PREFIX}/bin/svipul-addjob
@@ -55,29 +56,18 @@ build/redhat-svipul.spec: build/redhat-svipul.spec.in FORCE
 rpm: build/redhat-svipul.spec
 	@echo 🎇 Triggering huge-as-heck rpm build
 	@mkdir -p rpm-prep/BUILDROOT
-	@DEFAULT_UNIT_DIR=/usr/lib/systemd/system ;\
-	RPM_UNIT_DIR=$$(rpm --eval $%{_unitdir}) ;\
-	if [ "$${RPM_UNIT_DIR}" = "$%{_unitdir}" ]; then \
-	    echo "😭 _unitdir not set, setting _unitdir to $$DEFAULT_UNIT_DIR"; \
-	    rpmbuild --quiet --bb \
-	        --nodebuginfo \
-	    	--build-in-place \
+	@# _unitdir is what RHEL has; set, so a build host without systemd's
+	@# rpm macros puts the unit there too
+	@rpmbuild --quiet --bb \
+		--nodebuginfo \
+		--build-in-place \
 		--define "_rpmdir $$(pwd)" \
 		--define "_topdir $$(pwd)" \
-		--define "_unitdir $$DEFAULT_UNIT_DIR" \
+		--define "_unitdir /usr/lib/systemd/system" \
 		--buildroot "$$(pwd)/rpm-prep/BUILDROOT" \
-		build/redhat-svipul.spec; \
-	else \
-	    rpmbuild --quiet --bb \
-	        --nodebuginfo \
-	    	--build-in-place \
-		--define "_rpmdir $$(pwd)" \
-		--define "_topdir $$(pwd)" \
-		--buildroot "$$(pwd)/rpm-prep/BUILDROOT" \
-		build/redhat-svipul.spec; \
-	fi
-	@cp x86_64/svipul-${VERSION_NO}-1.x86_64.rpm .
-	@echo ⭐ RPM built: ./svipul-${VERSION_NO}-1.x86_64.rpm
+		build/redhat-svipul.spec
+	@cp ${ARCH}/svipul-${VERSION_NO}-1.${ARCH}.rpm .
+	@echo ⭐ RPM built: ./svipul-${VERSION_NO}-1.${ARCH}.rpm
 
 clean:
 	@echo 💩Cleaning up
