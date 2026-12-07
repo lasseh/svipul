@@ -330,10 +330,11 @@ Codes are not reused. Fixed, and gone from the list:
   no release since 2022. gomib keeps the numbers of the bits in a textual
   convention, so the byte 0x28 that Junos sends for `lldpLocSysCapEnabled`
   (T7) decodes as `28[bridge(2) router(4)]` and `LacpState` has its names:
-  13 objects in the default modules. That is from `smierte_test.go`; the
-  lab was not run again. Comparing the two on every object of the default
-  modules found two more faults of gosmi, gone with it. A `2x:` hint lost
-  leading zeros and an odd last byte (`ipv6InterfaceIdentifier` was
+  13 objects in the default modules. `smierte_test.go` pins it, and lab
+  14 showed it on 2026-12-07 (L11 in `docs/netlab-testing/README.rst`).
+  Comparing the two on every object of the default modules found two
+  more faults of gosmi, gone with it. A `2x:` hint lost leading zeros
+  and an odd last byte (`ipv6InterfaceIdentifier` was
   `200:5eff:fe00:5301`, now `0200:5eff:fe00:5301`, D17), and the 93
   objects of IEEE8021-PAE-MIB (802.1X) had no OID. The comparison was a
   program run on 2026-12-07 and not committed, as it needs gosmi: the old
@@ -353,8 +354,8 @@ Codes are not reused. Fixed, and gone from the list:
   `TestLookupConcurrent` decodes as well as looks up under the race
   detector.
   JUNIPER-SMI and JUNIPER-MIB from the T9 package give the same OIDs and
-  enums as with gosmi, without renamed files. That was checked offline; T9
-  itself was not run again.
+  enums as with gosmi, without renamed files. T9 passed with them in lab
+  14 the same day (L12).
 
 - **G3.** The host lock is per process (`inventory/inventory.go:39`). Two
   workers can poll the same target at once (R6). D9: one worker per queue
