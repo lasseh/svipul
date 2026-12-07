@@ -2,7 +2,7 @@
 # override this.
 [Unit]
 Description=Svipul SNMP poller
-Documentation=man:svipul(1) https://github.com/lasseh/svipul
+Documentation=man:svipul-snmp(1) https://github.com/lasseh/svipul
 After=network-online.target
 
 [Service]

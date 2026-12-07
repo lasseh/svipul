@@ -37,31 +37,35 @@ import (
 var sleeptime = flag.Duration("sleep", -time.Second, "sleep between iterations, negative value means only one execution")
 var delay = flag.Duration("delay", -time.Second, "delay between individual orders, negative value means only one execution")
 var expire = flag.Duration("ttl", 30*time.Second, "expiry time. Minimum: 1ms")
-var amqpURL = flag.String("broker", "amqp://guest:guest@localhost:5672/", "AMQP broker-url to connect to")
 
 func main() {
-	flag.Parse()
-	q, err := queue.Open(*amqpURL)
-	if err != nil {
-		svipul.Fatalf("%s", err)
-	}
-	defer q.Close()
+	// The broker comes from the worker's config, so its password is on
+	// no command line.
+	configFile := flag.String("f", "/etc/svipul/snmp.toml", "snmp config file")
 	flag.Parse()
 	if expire.Milliseconds() < 1 {
 		svipul.Fatalf("TTL must be at least 1ms")
 	}
 	args := flag.Args()
-	bs := make([][]byte, 0, len(args))
-	if len(os.Args) < 1 {
+	if len(args) == 0 {
 		svipul.Fatalf("no order-file supplied")
 	}
+	bs := make([][]byte, 0, len(args))
 	for _, fil := range args {
 		b, err := os.ReadFile(fil)
 		if err != nil {
-			svipul.Fatalf("failed to read %s", fil)
+			svipul.Fatalf("failed to read order: %s", err)
 		}
 		bs = append(bs, b)
 	}
+	if err := svipul.ParseConfig(*configFile); err != nil {
+		svipul.Fatalf("Couldn't parse config: %s", err)
+	}
+	q, err := queue.Open(svipul.Config.Broker)
+	if err != nil {
+		svipul.Fatalf("%s", err)
+	}
+	defer q.Close()
 	svipul.Debugf("expire: %s", expire)
 	for {
 		for idx, b := range bs {

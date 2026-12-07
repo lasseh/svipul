@@ -158,7 +158,8 @@ saves what the worker logged and sent to ``results/<order>.log`` and
 	jq -c '.metrics[] | [.metadata.target, .data.ifName, .data.ifOperStatus]' results/elements.json
 
 Do not truncate ``out.json`` or ``worker.log`` while the worker runs: it
-keeps writing at its old offset. ``svipul-addjob -sleep 60s <orders>``
+keeps writing at its old offset.
+``svipul-addjob -f docs/netlab-testing/lab.toml -sleep 60s <orders>``
 posts the same orders every minute. That is the shell scheduler of R4.
 
 To stop, press Ctrl-C in the worker's session and run

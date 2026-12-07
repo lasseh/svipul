@@ -1,3 +1,65 @@
+v0.1.2
+======
+
+Release date: 2026-12-07
+
+The first release of the fork at github.com/lasseh/svipul. The order
+format and the shape of the result are the same. The design rules this
+release follows are in docs/adr/0001-design-rules.md, with the codes
+used below.
+
+Before upgrading:
+
+- The queue is declared durable, because RabbitMQ 4.4 refuses it
+  otherwise (D6). A broker that holds the old queue needs
+  ``rabbitmqctl delete_queue svipul`` once. Orders stay transient.
+- An order without ``mode`` is rejected like bad JSON. It ran as a
+  walk before (D7).
+- svipul-addjob takes the broker from the config file svipul-snmp reads,
+  ``-f``, default /etc/svipul/snmp.toml, and like svipul-snmp it does not
+  start without that file. ``-broker`` is gone: it put the password on
+  the command line. With no order file it now stops before
+  connecting; it connected and published nothing.
+
+Fixes:
+
+- The worker connects to the broker again when it is lost, and at start,
+  every 5 seconds. It exited with status 0 before (D2).
+- Workers = 0 is refused at start. It took orders and never ran them.
+- The map cache had no lock and could abort the process (G1). A map key
+  on a column that is not text, such as ifIndex, panicked (G12).
+- A failed MIB lookup was cached and returned as a success (G11). A walk
+  of the last column an agent has failed on EndOfMibView (G14). A walk
+  of an OID no MIB covers started at its nearest known parent (G17).
+- OBJECT IDENTIFIER values are sent as their numeric text (G15), BITS
+  from a textual convention as hex (G16), and an OCTET STRING that is
+  not text as hex (G19). They were blank or garbled.
+- An invalid element pattern fails the order. A GetElements order whose
+  elements match nothing is done, and nothing is sent (G5).
+- A result that cannot be sent no longer fails its order, so the device
+  is not polled twice (D12).
+- An order whose target gave no answer is not requeued (D15).
+- A target name with both IPv6 and IPv4 addresses is polled over IPv6
+  first, IPv4 if that gets no answer (D10). ``IPv6First=false`` turns
+  that off.
+- The tag the packaged output config's dictsplit adds is named
+  ``element`` (D13).
+- The MIBs are installed, to /usr/share/svipul/mibs, and looked for
+  there after mibs/modules. An installed worker could not start without
+  them. A failed module load names the module and the paths.
+- ``make rpm`` builds again. The RPM holds the MIBs and snmp.toml, keeps
+  an edited config on upgrade, restarts the worker after one, and makes
+  snmp.toml readable by root and the svipul group only: it holds the
+  broker's password. ``make install`` builds the man pages it installs,
+  and the binaries are static.
+
+Releases are made from a tag: ``make release``, then a workflow builds
+the RPM and a tarball of the same tree for hosts without rpm. svipul-snmp
+logs its version at start.
+
+Go 1.27, every dependency at its newest, and the module path
+github.com/lasseh/svipul.
+
 v0.1.1
 ======
 

@@ -31,6 +31,7 @@ import (
 	"flag"
 	"fmt"
 	"net/url"
+	"runtime/debug"
 	"sync/atomic"
 	"time"
 
@@ -136,6 +137,10 @@ func main() {
 	}
 	svipul.Debugf("Read config file: %s", configFile)
 	svipul.Init()
+	// go build stamps the git tag, or a pseudo-version off it.
+	if bi, ok := debug.ReadBuildInfo(); ok {
+		svipul.Logf("svipul-snmp %s", bi.Main.Version)
+	}
 	e := Collector{}
 	err := e.Init(svipul.Config.OutputConfig)
 	if err != nil {

@@ -116,7 +116,7 @@ sed "s/clab-ml-14-netops-router-1/$target/" docs/examples/orders/lab/interface-c
 n=$(wc -l <results/jt/worker.log)
 
 before=$(cli "$@")
-./netlab-bin/svipul-addjob -broker amqp://svipul:svipul@127.0.0.1:5672/ "$order" 2>/dev/null
+./netlab-bin/svipul-addjob -f docs/netlab-testing/junos-telemetry/lab.toml "$order" 2>/dev/null
 timeout 20 sh -c "until tail -n +$((n + 1)) results/jt/worker.log | grep -q ' OK \| FAIL '; do sleep 0.2; done"
 after=$(cli "$@")
 tail -n +$((n + 1)) results/jt/worker.log | grep ' OK \| FAIL '

@@ -40,6 +40,20 @@ OPTIONS
 -debug
   	enable debug
 
+FILES
+=====
+
+/etc/svipul/snmp.toml
+        the configuration file
+
+/etc/svipul/output.d/
+        the Skogul configuration the results leave through
+        (``OutputConfig``)
+
+/usr/share/svipul/mibs/
+        the MIB modules. ``mibs/modules`` below the working directory is
+        looked in first (``MibPaths``)
+
 SEE ALSO
 ========
 

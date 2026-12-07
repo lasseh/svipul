@@ -37,8 +37,9 @@ Run ``make`` (or ``make install``).
 
 Start rabbitmq, and ``./svipul-snmp``.
 
-Test stuff with ``./svipul-addjob docs/examples/orders/...`` (or make your
-own order).
+Test stuff with ``./svipul-addjob -f docs/examples/testing.toml
+docs/examples/orders/...`` (or make your own order). It takes the broker
+from the same config file as ``svipul-snmp``.
 
 The default binary uses localhost and guest:guest for authentication of
 rabbitmq, but this can be configured.
@@ -47,6 +48,28 @@ To do something reasonable with the output, you can configure the
 skogul-part. See skogul's documentation for details. Svipul works by using
 the skogul handler named "svipul", and otherwise uses everything you can do
 with Skogul (except set up other receivers, because why would you?).
+
+Releases
+--------
+
+A release on GitHub holds an RPM and a tarball of the same installed
+tree, for hosts without rpm, both for x86_64. Both put the MIBs in
+``/usr/share/svipul/mibs``, the configs in ``/etc/svipul`` and the unit
+``svipul-snmp.service`` in ``/usr/lib/systemd/system``. The unit runs as
+user ``svipul``. The RPM creates it and makes ``/etc/svipul/snmp.toml``,
+which holds the broker's password, ``0640 root:svipul``. A tarball
+install does both itself.
+
+To make one:
+
+1. Add an entry for the version at the top of ``docs/NEWS``, in the
+   format of the ones below it, and commit it.
+2. ``make release VERSION=vX.Y.Z``. It checks that the tree is clean,
+   that ``docs/NEWS`` has the entry, that the tag is new and that ``make
+   check`` passes, then makes the tag.
+3. ``git push origin vX.Y.Z``. ``.github/workflows/release.yml`` builds
+   the RPM on the newest AlmaLinux and the tarball, and makes the
+   release, with the ``docs/NEWS`` entry as its notes.
 
 Current feature-set and stability
 ---------------------------------
