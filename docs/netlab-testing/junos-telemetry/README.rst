@@ -450,6 +450,70 @@ waits for as long as the database says nothing. G23 in the ADR.
 Not tested: a database that is slow but answers, and a hang of more than
 92 s.
 
+The send time limit
+===================
+
+Check L10 of ``../README.rst``, 2026-12-07 from 09:15 to 09:25 CET, svipul
+at 6d8be7c, which waits 10 s for a send (D16). Same setup and orders as
+above: three orders every 10 s, ten listeners (``lc9.sh``; logs in
+``~/svipul/results/lab-checks-3``). The database stopped answering three
+times:
+
+- Paused: ``docker pause`` for 92 s, 09:16:52 to 09:18:24, as in L9.
+- Locked: ``LOCK TABLE interface_counters IN ACCESS EXCLUSIVE MODE`` held
+  in a ``psql`` session for 62 s, 09:20:03 to 09:21:05.
+- Locked, with ``statement_timeout=5000`` added to the ``connstr`` of the
+  output config, for 62 s, 09:22:47 to 09:23:49.
+
+The numbers are for the time the database did not answer.
+
+==========================  ======  ============  =======  ===========  =============
+\                           Orders  Not done      Dropped  Send failed  SNMP requests
+==========================  ======  ============  =======  ===========  =============
+Paused, 92 s                27 OK   10            17       0            135
+Locked, 62 s                18 OK   10            8        0            90
+Locked, with the timeout    15 OK   0             0        15           90
+==========================  ======  ============  =======  ===========  =============
+
+Paused and locked went the same way. Every order was ``OK`` and polled
+its device with five requests, all the way. The first ten were ``OK``
+after 10.02 to 10.05 s with ``send not done after 10s, no longer waiting
+for it``. From the eleventh on, 38 s in, each was ``OK`` in 20 to 50 ms
+with ``send failed: 10 sends are waiting for the output, result
+dropped``. The queue was empty from then on, where L9 had 20 orders in
+it. While the table was locked the database had ten connections of the
+svipul user, all waiting for the lock.
+
+The ten sends that were not waited for finished when the database
+answered again, without a log line. Their 130 rows are in
+``interface_counters`` with the time of the poll, both times: 39, 39, 39
+and 13 rows in the 10 s from 09:17:00 to 09:17:30, and from 09:20:10 to
+09:20:40. The results that were dropped left no rows: nothing from
+09:17:40 to 09:18:20, and nothing at 09:20:50 and 09:21:00. After that
+every order was ``OK`` with 39 rows per 10 s. The worker was not
+restarted between the two.
+
+With ``statement_timeout=5000`` the database ended each send after 5 s:
+every order was ``OK`` after 5.02 to 5.07 s with ``send failed: ... pq:
+canceling statement due to statement timeout (57014)``. The limit of the
+worker was never reached, three connections waited for the lock, and
+none of the 15 results was stored. The three orders polled in the last
+5 s of the lock were: their sends were still waiting when it ended. So
+the setting works through the ``connstr``, and under a lock it keeps
+less than the worker's limit alone, which stored ten results. It is not
+in the packaged config. What it would add is an end to a statement that
+never finishes on a database that still answers, and that was not run.
+
+In the 32 s before the pause r1 gave no answer to two orders, 12 s and
+9 s, and both were dropped without a requeue (D15). The order between
+them was refused twice for the host lock. The fourth was ``OK``. So that
+time has 26 rows per 10 s and not 39. The node's last order before this
+was at 08:54, and the script sent it one snmpget seconds before.
+
+Not tested: a hang that never ends, where the ten sends stay and every
+result is dropped until the worker is restarted, and a ``statement_timeout``
+above 10 s.
+
 Cleaning up
 ===========
 

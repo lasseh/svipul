@@ -380,7 +380,8 @@ there on 2026-12-07 (L9).
   until the pause was over.
   It went on by itself when the database did, and the ten results were
   stored with the time of their poll. D12 covers a send that fails, not
-  one that does not come back (R7). D16 gives the send a time limit.
+  one that does not come back (R7). D16 gives the send a time limit, and
+  with it every order polled its device through the same pause (L10).
 
 ## Decisions
 
@@ -485,4 +486,10 @@ in `GLOSSARY.md` since the same day.
   cost: the first `Workers` orders after the output stops each hold a
   listener for the 10 s, and the count includes sends still inside their
   10 s, so with five sends hung only five listeners can send at a time.
-  The limit is not a setting.
+  The limit is not a setting. Seen in lab 16 on 2026-12-07 (L10 in
+  `docs/netlab-testing/README.rst`), with the database paused and with
+  its table locked: the first ten orders took 10 s each, the rest were
+  `OK` at once with their result dropped, and the ten sends stored their
+  rows when the database answered. `statement_timeout` in the `connstr`
+  was tried there too and is not in the packaged config: at 5 s it lost
+  every result of the lock, where the limit alone stored ten.

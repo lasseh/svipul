@@ -671,6 +671,12 @@ L8 ``IPv6First=false``. Pass
 L9 A database that hangs. A gap: G23
 	See "A database that hangs" in ``junos-telemetry/README.rst``.
 
+L10 The send time limit (D16). Pass, 2026-12-07 at 09:15 CET
+	L9 again with svipul at 6d8be7c, and the same with a locked table.
+	Every order polled its device while the database did not answer, and
+	the ten results the worker stopped waiting for were stored when it
+	did. See "The send time limit" in ``junos-telemetry/README.rst``.
+
 The two script changes of 2026-12-07 ran in the same pass. ``run.sh -w 3
 get-system 192.168.14.201``, a target that does not answer, printed
 ``run.sh: not every order had ended after 3 s``; ``run.sh -w 20
@@ -691,6 +697,8 @@ Not tested
   server polled the nodes in it.
 - What lost the requests in T14's soak.
 - More than 31 silent targets in one round with D15 (L7).
+- A database that never answers again, and one that is slow but answers
+  (L10).
 - Why Go's resolver chose IPv4 for a name with both families (T13).
 - Whether InfluxDB 3.x takes a name used for a tag and a field (T15).
   InfluxDB is not a target (D8).
