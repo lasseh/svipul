@@ -52,7 +52,8 @@ FILES
 
 /usr/share/svipul/mibs/
         the MIB modules. ``mibs/modules`` below the working directory is
-        looked in first (``MibPaths``)
+        looked in first (``MibPaths``), and after both the directories
+        net-snmp and libsmi read MIBs from
 
 SEE ALSO
 ========

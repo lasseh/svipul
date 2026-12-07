@@ -183,8 +183,9 @@ every run.
 The net-snmp image has the standard MIBs of alpine, which lack BGP4-MIB,
 LLDP-MIB and Juniper's: give net-snmp numeric OIDs for those. With
 ``-Oq`` it prints enums without their number (``up``, where svipul sends
-``up(1)``) and MAC octets without a leading zero (``2:a``); remove both
-differences before a ``diff``.
+``up(1)``) and MAC octets without a leading zero (``2:a``). The groups of
+a ``2x`` hint lose their leading zeros as well (``e00:65ff``, where svipul
+sends ``0e00:65ff``, D17). Remove these differences before a ``diff``.
 
 Correctness: what only a real Junos agent shows.
 
@@ -275,14 +276,18 @@ T9 Juniper's own MIBs
 
 		https://www.juniper.net/documentation/software/junos/junos234/juniper-mibs-23.4R1.10.zip
 
-	gosmi finds a module by file name, so take
-	``JuniperMibs/mib-jnx-smi.txt`` and ``mib-jnx-chassis.txt`` out of it
-	as ``JUNIPER-SMI`` and ``JUNIPER-MIB``. Then Get jnxOperatingCPU and
+	The worker finds a module by the name inside its file, so
+	``JuniperMibs`` goes in as it is. Then Get jnxOperatingCPU and
 	jnxOperatingTemp by name, and GetElements on the jnxOperatingTable with
 	``"key": "jnxOperatingDescr"``, whose index has four parts. Passes when
-	the worker starts, which means gosmi parsed the files, and the names
+	the worker starts, which means the files parsed, and the names
 	resolve to the values T8 returned. Orders ``jnx-operating-get``,
 	``jnx-operating-elements``.
+
+	The run of 2026-12-06 used gosmi, which finds a module by file name,
+	so ``mib-jnx-smi.txt`` and ``mib-jnx-chassis.txt`` were copied as
+	``JUNIPER-SMI`` and ``JUNIPER-MIB``. With gomib it ran as above
+	(L12).
 
 Behaviour: load, failures and the rules that protect devices.
 
@@ -685,8 +690,98 @@ get-system clab-ml-14-netops-evo-1`` printed the ``OK`` line and no such
 line. ``junos-telemetry/compare.sh`` without arguments printed its usage
 and left with 2 on the server's jq 1.7, so its self-check passed there.
 
+The gomib run, 2026-12-07
+=========================
+
+Lab 14 on 2026-12-07 from 09:34 to 11:43 CET, ten listeners, RabbitMQ in
+a container of its own on port 5673. Two builds that differ only by the
+move to gomib: svipul at fb8fe7e (gosmi) and at 8e6fedf (gomib), each in
+a tree of its own under ``~/svipul-gomib`` on the server. Neither has
+D15 or D16, which came to main while the branch was out, so a target that
+gives no answer is still requeued once. The scripts are in
+``~/svipul-gomib/scripts``, the diffs in ``~/svipul-gomib/cmp``.
+
+L11 The same orders on gosmi and gomib (G16, D17). Pass
+	Thirteen of the orders in ``docs/examples/orders/lab``
+	(``ab-orders.sh`` names them), a walk of ``mib-2`` and a walk of
+	``.1.0.8802``, for router-1, router-3, evo-1 and switch-1, posted to
+	the gosmi worker and then to
+	the gomib worker. ``compare.sh`` writes each result as target,
+	element, name and value, numbers by type only since counters move,
+	and diffs the two. It plants a difference first and fails if that is
+	not found. Ten orders gave the same. The others differ where G16 and
+	D17 say:
+
+	- ``lldpLocSysCapSupported``, ``lldpLocSysCapEnabled`` and the same
+	  two in every row of ``lldpRemTable``: ``"28"`` before,
+	  ``"28[bridge(2) router(4)]"`` now.
+	- ``entStateAlarm``: ``"80"`` is ``"80[unknown(0)]"`` and ``"02"`` is
+	  ``"02[indeterminate(6)]"``. ``unknown`` is the name of bit 0.
+	- ``dot1xPaeSystemAuthControl`` on router-1, router-3 and switch-1.
+	  gosmi named it ``ieee802dot1mibs`` with the index ``1.1.1.1.0``;
+	  gomib has its name and the index ``0``. Junos sends 0, which the
+	  enum does not have, so it is ``unknown(0)``.
+	- ``ipv6IfIdentifier`` and ``ipv6RouteNextHop`` in full (D17):
+	  ``e00:df0:65:7600`` is ``0e00:0df0:0065:7600``.
+
+	The rest of what differs differed as much between two runs of the
+	gomib worker (``control.sh``): ``hrSystemDate``, the rows of
+	``sysApplElmtRunTable`` and ``tcpConnTable``, and column 19 of
+	jnxOperatingTable on evo-1. ``snmpget -Ox`` read the same bytes for
+	the objects above (``netsnmp.sh``). Seen with both builds, so not
+	changed here: an order with ``"result": "OID"`` sends an OCTET STRING
+	as base64, ``bWlkcGxhbmU=`` for a jnxOperatingDescr of ``midplane``.
+
+L12 T9 with gomib. Pass
+	The gomib worker with the default modules plus JUNIPER-SMI and
+	JUNIPER-MIB, and the ``JuniperMibs`` directory of the 23.4R1.10
+	package in ``MibPaths`` as it comes (``jnx.toml``). It started, and
+	``jnx-operating-get`` and ``jnx-operating-elements`` were ``OK`` on
+	the four nodes. The maps keyed on jnxOperatingDescr had 5 elements,
+	and 12 on evo-1.
+
+L13 T10 to T13 and L1 to L3 with gomib. Pass
+	``behave.sh``, with the gomib worker just started. Of five walks of
+	router-1 at once one ran, four failed on the host lock, and those ran
+	one after the other when requeued. evo-1 by its name, its IPv4 and
+	its IPv6 address ran at once (T10). A ``ClearMap`` for each of the
+	ten nodes and two elements orders were ``OK``, the second without a
+	new map (T11). A target with no node and a wrong community failed
+	after 9 s, and once more when requeued, as a build without D15 does
+	(T12). evo-1 by name was polled over IPv6 (L2, T13). router-1 by name
+	went to IPv4 after 3 s, and straight to IPv4 the second time (L3). An
+	order without a mode was rejected (L1).
+
+L14 T14 with gomib. Pass, with nine blips and a rise at the end
+	The gomib worker, just started, from 09:43 to 11:43 (``soak.sh``,
+	``rss.sh``), with ``elements.json`` of ``docs/examples/orders/lab``
+	for each node once a minute: 1200 orders, 120 per node, all OK in the
+	end. Nine runs timed out on both tries (9 s), all on the router and
+	switch builds, and each was OK when requeued. None was dropped. As on
+	2026-12-06, no snmpget ran alongside. 1184 runs were OK in 20 to 80
+	ms and 16 in about 3 s: the eight router and switch nodes gave no
+	answer over IPv6 at the start, and again when their maps aged out,
+	and went to IPv4 (D10).
+
+	Worker RSS (``ps -o rss``) had a median of 76.2 MiB in the first ten
+	minutes, and 77.0 MiB in the last ten minutes of each hour: 75.8 in
+	the first hour, 79.0 in the second. It stayed between 76 and 78 MiB
+	from 09:47 to 11:30, across the rebuild of the maps, then rose to 81.8
+	MiB by 11:42, and was 73.0 MiB at 11:43, a minute after the last
+	order. T14 of 2026-12-06, a gosmi build, had 72.6 and 74.4 MiB. The
+	worker had seven files open in 112 of the 122 samples, and never more
+	than nine after the first. The ten maps were built at 09:43, aged out
+	at 10:43:03 and were rebuilt the next second. At the end the queue
+	was empty with nothing unacked (``svipul 0 0 1``). The samples and the
+	worker log are in ``~/svipul-gomib/gomib/results/soak``.
+
 Not tested
 ==========
+
+- The worker with gomib, D15 and D16 together, as main has it. L11 to
+  L14 ran a build without D15 and D16.
+- What raised the worker's memory in the last twelve minutes of L14, and
+  whether it would have gone on rising. No heap profile was taken.
 
 - A node that answers over IPv6 and then stops, and an agent that answers
   the first request with an error. Tests in ``snmp/family_test.go`` cover

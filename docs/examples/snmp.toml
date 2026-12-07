@@ -18,7 +18,8 @@
 # MibPaths         []string, list of paths where to look for mibs. A path
 # that does not exist is skipped. The default is the checkout's copy, then
 # where the RPM and `make install PREFIX=/usr` put it. With another PREFIX,
-# set it to PREFIX/share/svipul/mibs.
+# set it to PREFIX/share/svipul/mibs. After these come the directories
+# net-snmp and libsmi read MIBs from.
 #MibPaths=["mibs/modules", "/usr/share/svipul/mibs"]
 
 # MibModules       []string, list of individual modules to load

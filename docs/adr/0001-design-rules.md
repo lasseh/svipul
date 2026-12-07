@@ -173,8 +173,9 @@ replaceable. Anything that needs knowledge of the wider system stays outside it.
 
 ### Code
 
-- **R16. Wrap third-party libraries thinly, and only when needed.** gosmi sits
-  behind `smierte` because kly expects to replace it; `log` sits behind
+- **R16. Wrap third-party libraries thinly, and only when needed.** The MIB
+  library sits behind `smierte` because kly expected to replace it, and
+  gomib did replace gosmi with no change outside `smierte`; `log` sits behind
   `svipul.Log*` so call sites survive a change; `omap` takes its own `Walker`
   interface, not a session. Add wrappers on demand. SNMP-only types live in
   the SNMP packages (`Node` in `smierte`, `Walker` in `omap`, `Order` in
@@ -184,10 +185,11 @@ replaceable. Anything that needs knowledge of the wider system stays outside it.
   import cycle and noted there that `Walker` was "rather strongly connected
   to SNMP atm". They moved in f25364e. He kept `Order` in the worker's
   `package main`.*
-- **R17. Do not abstract against how a dependency really works.** gosmi is
-  global, so `smierte` is global (cb2bb1b). When a simpler mechanism makes a
-  workaround unnecessary, delete the workaround (f660729). Prefer the plain
-  version.
+- **R17. Do not abstract against how a dependency really works.** gosmi was
+  global, so `smierte` is global (cb2bb1b). gomib is not, but a process
+  loads one set of MIBs, so it stayed that way. When a simpler mechanism
+  makes a workaround unnecessary, delete the workaround (f660729). Prefer
+  the plain version.
   *Stated in those commit messages.*
 - **R18. Logging: one line per order, debug free when off, no secrets.** Keep
   the `[listener]: target OK|FAIL duration` line as the operational log. Use
@@ -324,6 +326,38 @@ Codes are not reused. Fixed, and gone from the list:
   takes its next order (D16). `TestRunDoesNotWaitForAStuckOutput` in
   `cmd/svipul-snmp` has an output that takes a result and says nothing.
   Seen with the database paused and with its table locked: L10.
+- 2026-12-07: G16. `smierte` uses gomib in place of gosmi, which has had
+  no release since 2022. gomib keeps the numbers of the bits in a textual
+  convention, so the byte 0x28 that Junos sends for `lldpLocSysCapEnabled`
+  (T7) decodes as `28[bridge(2) router(4)]` and `LacpState` has its names:
+  13 objects in the default modules. `smierte_test.go` pins it, and lab
+  14 showed it on 2026-12-07 (L11 in `docs/netlab-testing/README.rst`).
+  Comparing the two on every object of the default modules found two
+  more faults of gosmi, gone with it. A `2x:` hint lost an odd last byte,
+  and the 93 objects of IEEE8021-PAE-MIB (802.1X) had no OID. gosmi also
+  wrote each group of a `2x:` hint with as few digits as it could, two
+  at the least, where gomib writes four (`ipv6InterfaceIdentifier` was
+  `200:5eff:fe00:5301`, now `0200:5eff:fe00:5301`). That is a choice,
+  and D17 makes it. The comparison was a program run on 2026-12-07 and
+  not committed, as it needs gosmi: the old
+  and the new `Node.Value` on all 6384 objects with 29 values each, and
+  every name gosmi knew looked up in both. `smierte_test.go` pins the
+  forms. Besides the faults, these changed. An InetAddress that is
+  neither 4 nor 16 bytes is hex, where gosmi guessed (`116.104.48.0` for
+  `eth0` and a NUL), and gosmi's same guess for a type named
+  `IpV4orV6Addr`, which no bundled MIB has, is gone. A value whose Go type
+  does not fit the MIB is passed on as it came for every type, not only
+  BITS; a NULL is null, where an enum or an OCTET STRING made a blank or
+  `<nil>` of it. gomib has no `ccitt` (0) or `joint-iso-ccitt` (2), so an
+  order for an OID below those that no loaded MIB covers, 2.5.4.3 say,
+  fails where gosmi gave the bare root. A MIB path that is a file fails
+  the start; one that does not exist is skipped, as before. Lookups take
+  no lock: gomib does not change its MIBs after the load, and
+  `TestLookupConcurrent` decodes as well as looks up under the race
+  detector.
+  JUNIPER-SMI and JUNIPER-MIB from the T9 package give the same OIDs and
+  enums as with gosmi, without renamed files. T9 passed with them in lab
+  14 the same day (L12).
 
 - **G3.** The host lock is per process (`inventory/inventory.go:39`). Two
   workers can poll the same target at once (R6). D9: one worker per queue
@@ -335,20 +369,7 @@ Codes are not reused. Fixed, and gone from the list:
 - **G7.** SNMP v2c on UDP/161 is hard-coded (`session/session.go`). It
   stays the only version: no device needs SNMPv3 (D11).
 
-G16 is a bug found on 2026-12-05, while the decoding moved into `smierte`.
-It is older than that move.
-
-- **G16.** A BITS value whose type is a textual convention (`LacpState`, the
-  type of `dot3adAggPortActorAdminState`) is sent on as hex without the names
-  of its bits: `A0`, where BITS defined on the object itself give
-  `80[pause(0)]` (R13). gosmi 0.4.4 reads such a type as an enum and drops
-  the numbers of the bits, so the names cannot be placed. Seen on Junos on
-  2026-12-06 (T7): every build in the netlab lab sends
-  `lldpLocSysCapSupported` and `lldpLocSysCapEnabled`
-  (`LldpSystemCapabilitiesMap`) as the byte 0x28, bridge(2) and router(4),
-  and svipul sends `28`.
-
-G18 was found the same day, in the output of `make agenttest`.
+G18 was found on 2026-12-05, in the output of `make agenttest`.
 
 - **G18.** A result keyed on OIDs (`"result": "OID"`, or numeric OIDs and no
   `result`) is sent once per OID when the output config has a `dictsplit`,
@@ -496,3 +517,11 @@ in `GLOSSARY.md` since the same day.
   was tried there too and is not in the packaged config: at 5 s it stored
   three of the 18 results of a 62 s lock, where the limit alone stored
   ten.
+- **D17.** A `2x` display hint is written in full, with four hex digits
+  in each group, and so is an InetAddress of 16 bytes:
+  `0e00:65ff:fe08:ef00`, `0000:0000:0000:0000:0000:0000:0000:0000`. That
+  is what gomib gives. Lab 14 showed on 2026-12-07 that the three tools
+  disagree: net-snmp drops the leading zeros (`e00:65ff:fe08:ef00`,
+  `0:0:0:0:0:0:0:0`), and gosmi kept two digits (`00:00:00:00:00:00:00:00`).
+  Lasse chose the full form. `smierte_test.go` pins it, so a gomib upgrade
+  that changes it fails there.

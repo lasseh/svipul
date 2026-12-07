@@ -27,6 +27,7 @@ import (
 	"fmt"
 	"os"
 	"reflect"
+	"strings"
 	"sync"
 	"testing"
 
@@ -34,12 +35,27 @@ import (
 )
 
 func TestMain(m *testing.M) {
-	mods := []string{"IF-MIB", "SNMPv2-MIB", "HOST-RESOURCES-MIB", "EtherLike-MIB", "IP-MIB", "IEEE8023-LAG-MIB", "LLDP-MIB"}
-	if err := smierte.Init(mods, []string{"../mibs/modules"}); err != nil {
+	mods := []string{"IF-MIB", "SNMPv2-MIB", "HOST-RESOURCES-MIB", "EtherLike-MIB", "IP-MIB", "IEEE8023-LAG-MIB", "LLDP-MIB", "IP-FORWARD-MIB", "ALARM-MIB", "IEEE8021-PAE-MIB"}
+	// A path that does not exist is skipped, like mibs/modules in a worker
+	// started outside a checkout.
+	if err := smierte.Init(mods, []string{"no-such-dir", "../mibs/modules"}); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 	os.Exit(m.Run())
+}
+
+// A wrong MibPaths looks like a missing module, so the error names both.
+func TestInitNamesWhatItMissed(t *testing.T) {
+	err := smierte.Init([]string{"NO-SUCH-MIB"}, []string{"/nonexistent"})
+	if err == nil {
+		t.Fatal("Init loaded a module that does not exist")
+	}
+	for _, want := range []string{"NO-SUCH-MIB", "/nonexistent"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("Init error %q does not name %s", err, want)
+		}
+	}
 }
 
 // What an agent sends is the form with a leading dot.
@@ -91,6 +107,8 @@ func TestWalkFrom(t *testing.T) {
 		{"numeric, no MIB for it", ".1.3.6.1.4.1.2021.4", "1.3.6.1.4.1.2021.4"},
 		{"by name, no MIB for the rest", "enterprises.2021.10", "1.3.6.1.4.1.2021.10"},
 		{"column we do not know in a table we do", ".1.3.6.1.2.1.2.2.1.99", "1.3.6.1.2.1.2.2.1.99"},
+		// gosmi had no OID for anything in IEEE8021-PAE-MIB.
+		{"column under iso.std (802.1X)", "dot1xPaePortNumber", "1.0.8802.1.1.1.1.1.2.1.1"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.about, func(t *testing.T) {
@@ -114,6 +132,7 @@ func TestValue(t *testing.T) {
 	swOID := "hrSWInstalledName.3"
 	chassisOID := "lldpRemChassisId.600763.531.10"
 	agentOID := ".1.3.6.1.4.1.8072.3.2.10"
+	nextHopOID := "inetCidrRouteNextHop.1"
 	tests := []struct {
 		about string
 		oid   string
@@ -123,11 +142,20 @@ func TestValue(t *testing.T) {
 		{"enum", "ifOperStatus.501", 1, "up(1)"},
 		{"enum, value not in the MIB", "ifOperStatus.501", 9, "unknown(9)"},
 		{"bits", "dot3ControlFunctionsSupported.7", []byte{0x80}, "80[pause(0)]"},
-		{"bits from a textual convention", "dot3adAggPortActorAdminState.7", []byte{0xa0, 0x01}, "A0 01"},
+		{"bits from a textual convention", "dot3adAggPortActorAdminState.7", []byte{0xa0, 0x01}, "A0 01[lacpActivity(0) aggregation(2) unknown(15)]"},
+		// What every Junos build in the netlab lab sends (G16).
+		{"bits from a textual convention, LLDP", "lldpLocSysCapEnabled.0", []byte{0x28}, "28[bridge(2) router(4)]"},
 		{"bits sent as an integer", "dot3ControlFunctionsSupported.7", 128, 128},
 		{"oid stays as it came", "sysObjectID.0", agentOID, agentOID},
 		{"octet string with DisplayHint 1x:", "ifPhysAddress.501", mac, "36:e9:f1:4f:ab:45"},
 		{"octet string with DisplayHint 255a", "sysName.0", []byte("sw1"), "sw1"},
+		// 2x in full (D17). gosmi gave 200:5eff:fe00:5301, net-snmp
+		// gives the same.
+		{"octet string with DisplayHint 2x:", "ipv6InterfaceIdentifier.2", []byte{0x02, 0x00, 0x5e, 0xff, 0xfe, 0x00, 0x53, 0x01}, "0200:5eff:fe00:5301"},
+		{"InetAddress of four bytes", nextHopOID, []byte{198, 51, 100, 7}, "198.51.100.7"},
+		{"InetAddress of sixteen bytes", nextHopOID, []byte{0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1}, "2001:0db8:0000:0000:0000:0000:0000:0001"},
+		{"InetAddress of another length", nextHopOID, []byte{192, 0, 2, 1, 0, 0, 0, 3}, "C0 00 02 01 00 00 00 03"},
+		{"Opaque", "alarmActiveVariableOpaqueVal.1", []byte{0x01, 0x02}, "01 02"},
 		{"octet string without DisplayHint", swOID, []byte(sw), sw},
 		{"octet string without DisplayHint, as string", swOID, sw, sw},
 		{"octet string without DisplayHint, text with a tab", swOID, []byte("målepunkt\t1"), "målepunkt\t1"},
@@ -169,10 +197,21 @@ func TestValue(t *testing.T) {
 	}
 }
 
-// Every worker looks up at once. Run with -race, this fails if Lookup
-// lets two of them into gosmi together.
+// Every worker looks up and decodes at once, with no lock. Run with -race,
+// this fails if either writes to anything the others read.
 func TestLookupConcurrent(t *testing.T) {
 	names := []string{"ifInDiscards", "ifInErrors", "ifOutDiscards", "ifOutErrors", "ifHCOutOctets", "ifAlias", "ifDescr", "ifType", "ifMtu", "ifSpeed", "ifAdminStatus", "ifLastChange"}
+	// One of each way Value decodes: a DisplayHint, an enum, BITS from a
+	// textual convention and an InetAddress.
+	values := []struct {
+		oid string
+		in  any
+	}{
+		{"ifPhysAddress.501", []byte{0x36, 0xe9, 0xf1, 0x4f, 0xab, 0x45}},
+		{"ifAdminStatus.501", 1},
+		{"lldpLocSysCapEnabled.0", []byte{0x28}},
+		{"inetCidrRouteNextHop.1", []byte{198, 51, 100, 7}},
+	}
 	var wg sync.WaitGroup
 	for range 8 {
 		wg.Go(func() {
@@ -185,6 +224,14 @@ func TestLookupConcurrent(t *testing.T) {
 				if _, err := smierte.Lookup("." + n.Numeric + ".501"); err != nil {
 					t.Errorf("Lookup(%q) by number: %v", name, err)
 				}
+			}
+			for _, v := range values {
+				n, err := smierte.Lookup(v.oid)
+				if err != nil {
+					t.Errorf("Lookup(%q): %v", v.oid, err)
+					return
+				}
+				n.Value(v.in)
 			}
 		})
 	}
