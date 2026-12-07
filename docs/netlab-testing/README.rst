@@ -436,8 +436,8 @@ T11 Pass, with one blip
 	statistics`` gave 84 packets in, 84 out and 0 for every kind of drop.
 	Those are counters since the agent started, and the output was not
 	saved. Five more cold runs were OK in 40 to 50 ms, and the other nodes
-	polled for the first time had no such trouble. X3 below found where
-	such requests go. With the maps cached, all ten were OK in 20 to
+	polled for the first time had no such trouble. X3 below has a capture
+	of a node that gives no answer. With the maps cached, all ten were OK in 20 to
 	50 ms, 1.0 s in all. Per node, from ``worker.log``:
 
 	============ ====================== ==============
@@ -557,7 +557,7 @@ L3 IPv4 when IPv6 gives no answer (D10). Pass
 	answer over IPv4 either, for 9 s. Both were OK on the requeue, which
 	went straight to IPv4, and a repeat on router-5 was answered at once.
 	T11 saw the same blip on a map build for router-4, before this change.
-	All three nodes run 23.4. X3 below found what it is.
+	All three nodes run 23.4. X3 below has a capture of it.
 
 L4 A database that is down (D12). Pass
 	See "A database that is down" in ``junos-telemetry/README.rst``.
@@ -608,31 +608,38 @@ X3 Why a 23.4 node gives no answer. Found for a node left alone for hours
 	Ten rounds from 08:11 to 08:46 (``lc6.sh``), each with a ``ClearMap``
 	and an ``interface-counters`` order, which builds the map, for
 	router-3, router-4 and router-5 (23.4) and for router-1 and switch-1
-	(26.2). The rounds came 20, 60, 180, 300 and 600 s after the one
-	before, by name and by IPv4 address in turn. ``tcpdump -ni nl_mgmt_14
-	"(arp or icmp6 or udp port 161) and (host ...)"`` ran beside each
-	(``r1.cap`` to ``r10.cap``). svipul had sent the nodes nothing for
-	eight hours before the first round.
+	(26.2). The script waited 20, 20, 60, 60, 180, 180, 300, 300 and 600 s
+	between the rounds, so the orders of one round were posted 60 to 641 s
+	after those of the round before (``run.log``). Rounds 2, 4, 6 and 8
+	used the IPv4 address, the others the name. ``tcpdump -ni nl_mgmt_14
+	"(arp or icmp6 or udp port 161) and (host ...)"`` ran for the 40 s of
+	each round (``r1.cap`` to ``r10.cap``). The last worker before this
+	had stopped at 23:57 the evening before. Whether anything else sent
+	the nodes a packet in those eight hours is not known.
 
 	In the first rounds the three 23.4 nodes answered nothing: router-5
 	for 72 s after the first request, router-4 for 76 s and router-3 for
-	135 s. The requests left the server. In that time the server asked for
-	each node's MAC address 10 to 16 times and got one reply, just before
-	the node's first SNMP answer. The nodes asked for the server's MAC
-	address 3 to 7 times in the same time, and the capture has the
-	server's replies. So the node sent and did not take in, ARP included,
+	135 s. The requests left the server. In the captures of that time the
+	server asked for each node's MAC address 10 to 16 times and got one
+	reply, just before the node's first SNMP answer. The nodes asked for
+	the server's MAC address 3 to 7 times, and the captures have the
+	server's reply to each. So the node sent and did not take in, ARP included,
 	and no request svipul could have sent would have been answered.
 	router-1 and switch-1, left alone as long, answered the first request
 	within 4 ms.
 
 	Once a node had answered it kept answering. Rounds 4 to 10 had 21
-	orders for the 23.4 nodes, the last ones 300 and 600 s after the
-	round before. All were ``OK`` with every request answered.
+	orders for the 23.4 nodes, the last ones 340 and 641 s after the
+	orders before them. All were ``OK`` with every request answered.
 
-	This fits the 12 s failures under L3: router-3 and router-5 had each
-	been sent their first packet in hours less than two minutes before.
-	It does not explain the ten timeouts of T14's soak, where every node
-	was polled once a minute.
+	The 12 s failures under L3 look the same in the worker log of that
+	run, with shorter silences. router-3 got an snmpget from ``lc1.sh`` at
+	23:51, its order of 23:52:32 got no answer, and the requeue was ``OK``
+	at 23:52:52. router-5 got one from ``lc2.sh`` seconds before its order
+	of 23:54:47 got no answer, and the requeue was ``OK`` at 23:55:07.
+	When either node had last been sent a packet before that is not in
+	the logs, and no capture ran. The ten timeouts of T14's soak are not
+	explained by this: every node was polled once a minute there.
 
 L7 Targets that do not answer, with D15. Pass for the mixes of L6
 	The orders and the three posts of L6 again (``lc7.sh``).
@@ -680,7 +687,8 @@ Not tested
 - A session that started with one try losing a later packet. The
   ``session`` package has no tests either.
 - How long a 23.4 node has to be left alone before it goes silent as in
-  X3. Ten minutes was not enough and eight hours was.
+  X3. Ten minutes was not enough. A night was, if nothing else on the
+  server polled the nodes in it.
 - What lost the requests in T14's soak.
 - More than 31 silent targets in one round with D15 (L7).
 - Why Go's resolver chose IPv4 for a name with both families (T13).

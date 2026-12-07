@@ -427,9 +427,12 @@ After, 49 s           31 OK   8     105
 
 During the pause ten orders polled their device, the last at 08:52:27,
 and each then waited in the send. That is every listener. From then on
-the worker sent no SNMP request and wrote no log line, for 54 s. The
-queue held 11 unacknowledged orders and the 9 of the last 30 s; older
-ones expired there.
+the worker sent no SNMP request, for 54 s. Its log has no line from
+08:51:47 to 08:53:22: an order is logged when it ends. The queue then
+held 20 orders, 11 of them unacknowledged: the ten that waited, one more
+the worker had been handed (it prefetches ``Workers+1``), and the nine
+posted in the last 30 s. Older ones expired there. ``lc8.log`` labels the
+two numbers "ready unacked"; they are the total and the unacknowledged.
 
 One second after the unpause the ten sends finished: ``OK`` after 54.7 s
 to 1 m 24.7 s. Their 130 rows are in ``interface_counters`` with the time
@@ -440,9 +443,9 @@ host lock: seven were requeued and one was dropped. Of the 51 orders
 posted, 43 were ``OK`` and one was dropped. The other seven have no line
 in the log: they expired in the queue. The worker was not restarted.
 
-Skogul's ``sql`` sender opens its transaction without a timeout
-(``sender/sql.go``, v0.32.5), which is why a send can wait for as long as
-the database says nothing. G23 in the ADR.
+Read in the source, not run: Skogul's ``sql`` sender opens its
+transaction without a timeout (``sender/sql.go``, v0.32.5), so a send
+waits for as long as the database says nothing. G23 in the ADR.
 
 Not tested: a database that is slow but answers, and a hang of more than
 92 s.

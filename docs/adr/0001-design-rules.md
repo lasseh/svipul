@@ -374,7 +374,8 @@ there on 2026-12-07 (L9).
   stops the worker. Skogul's `sql` sender waits without a timeout, the
   send is inside the listener, and after `Workers` orders every listener
   waits. With the lab database paused for 92 s, ten orders polled their
-  device and the worker then sent no request and logged nothing for 54 s.
+  device, and the worker then sent no request for 54 s and logged nothing
+  until the pause was over.
   It went on by itself when the database did, and the ten results were
   stored with the time of their poll. D12 covers a send that fails, not
   one that does not come back (R7). Not decided what to do.
@@ -469,4 +470,5 @@ in `GLOSSARY.md` since the same day.
   that misses one request and would have answered the next loses that
   sample, where it was only late before (L3 in
   `docs/netlab-testing/README.rst` saw two such on Junos 23.4, and X3
-  there says why). Seen on Junos on 2026-12-07: L7.
+  there has a capture of a node in that state). Seen on Junos on
+  2026-12-07: L7.
