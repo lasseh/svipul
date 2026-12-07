@@ -182,10 +182,21 @@ func TestValue(t *testing.T) {
 	}
 }
 
-// Every worker looks up at once, with no lock. Run with -race, this fails
-// if a lookup writes to anything the others read.
+// Every worker looks up and decodes at once, with no lock. Run with -race,
+// this fails if either writes to anything the others read.
 func TestLookupConcurrent(t *testing.T) {
 	names := []string{"ifInDiscards", "ifInErrors", "ifOutDiscards", "ifOutErrors", "ifHCOutOctets", "ifAlias", "ifDescr", "ifType", "ifMtu", "ifSpeed", "ifAdminStatus", "ifLastChange"}
+	// One of each way Value decodes: a DisplayHint, an enum, BITS from a
+	// textual convention and an InetAddress.
+	values := []struct {
+		oid string
+		in  any
+	}{
+		{"ifPhysAddress.501", []byte{0x36, 0xe9, 0xf1, 0x4f, 0xab, 0x45}},
+		{"ifAdminStatus.501", 1},
+		{"lldpLocSysCapEnabled.0", []byte{0x28}},
+		{"inetCidrRouteNextHop.1", []byte{198, 51, 100, 7}},
+	}
 	var wg sync.WaitGroup
 	for range 8 {
 		wg.Go(func() {
@@ -198,6 +209,14 @@ func TestLookupConcurrent(t *testing.T) {
 				if _, err := smierte.Lookup("." + n.Numeric + ".501"); err != nil {
 					t.Errorf("Lookup(%q) by number: %v", name, err)
 				}
+			}
+			for _, v := range values {
+				n, err := smierte.Lookup(v.oid)
+				if err != nil {
+					t.Errorf("Lookup(%q): %v", v.oid, err)
+					return
+				}
+				n.Value(v.in)
 			}
 		})
 	}

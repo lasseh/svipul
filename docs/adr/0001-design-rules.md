@@ -320,13 +320,22 @@ Codes are not reused. Fixed, and gone from the list:
   modules found two more faults of gosmi, gone with it. A `2x:` hint lost
   leading zeros and an odd last byte (`ipv6InterfaceIdentifier` was
   `200:5eff:fe00:5301`, now `0200:5eff:fe00:5301`), and the 93 objects of
-  IEEE8021-PAE-MIB (802.1X) had no OID. Everything else decodes as before,
-  value by value, in a comparison program that is not committed;
-  `smierte_test.go` pins the forms. Two edges changed on purpose: an
-  InetAddress that is neither 4 nor 16 bytes is hex, where gosmi guessed
-  (`116.104.48.0` for `eth0` and a NUL), and a value whose Go type does not
-  fit the MIB is passed on as it came for every type, not only BITS.
-  Lookups take no lock: gomib does not change its MIBs after the load.
+  IEEE8021-PAE-MIB (802.1X) had no OID. The comparison was a program run
+  on 2026-12-07 and not committed, as it needs gosmi: the old and the new
+  `Node.Value` on all 6384 objects with 29 values each, and every name
+  gosmi knew looked up in both. `smierte_test.go` pins the forms. Besides
+  the faults, these changed. An InetAddress that is neither 4 nor 16
+  bytes is hex, where gosmi guessed (`116.104.48.0` for `eth0` and a
+  NUL), and gosmi's same guess for a type named `IpV4orV6Addr`, which no
+  bundled MIB has, is gone. A value whose Go type does not fit the MIB is
+  passed on as it came for every type, not only BITS; a NULL is null,
+  where an enum or an OCTET STRING made a blank or `<nil>` of it. gomib
+  has no `ccitt` (0) or `joint-iso-ccitt` (2), so an order for an OID
+  below those that no loaded MIB covers, 2.5.4.3 say, fails where gosmi
+  gave the bare root. A MIB path that is a file fails the start; one that
+  does not exist is skipped, as before. Lookups take no lock: gomib does
+  not change its MIBs after the load, and `TestLookupConcurrent` decodes
+  as well as looks up under the race detector.
   JUNIPER-SMI and JUNIPER-MIB from the T9 package give the same OIDs and
   enums as with gosmi, without renamed files. That was checked offline; T9
   itself was not run again.

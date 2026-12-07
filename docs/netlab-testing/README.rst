@@ -282,6 +282,11 @@ T9 Juniper's own MIBs
 	resolve to the values T8 returned. Orders ``jnx-operating-get``,
 	``jnx-operating-elements``.
 
+	T9 has not been run since the worker moved to gomib on 2026-12-07. It
+	was run with gosmi, which finds a module by file name, so
+	``mib-jnx-smi.txt`` and ``mib-jnx-chassis.txt`` were copied as
+	``JUNIPER-SMI`` and ``JUNIPER-MIB``.
+
 Behaviour: load, failures and the rules that protect devices.
 
 T10 The host lock (R6)
