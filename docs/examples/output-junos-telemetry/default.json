@@ -18,7 +18,7 @@
     "per_interface": {
       "type": "dictsplit",
       "field": [],
-      "metadataname": "ifIndex"
+      "metadataname": "element"
     }
   }
 }

@@ -28,7 +28,7 @@ orders off it and runs them.
 
 An order that fails is put back on the queue once, after 1 to 10 seconds,
 and dropped if it fails again. What is not an order at all is dropped at
-once.
+once, and so is an order that failed with an error marked by NoRequeue.
 
 When the connection to the broker goes away, the orders that are running
 are not acknowledged yet, and the acks for them fail when they are done.
@@ -122,6 +122,18 @@ func (q *Queue) Publish(order []byte, ttl time.Duration) error {
 		})
 }
 
+// ErrNoRequeue is in every error that NoRequeue has marked.
+var ErrNoRequeue = errors.New("not put back on the queue")
+
+// NoRequeue marks err as the error of an order that a second run would
+// not help. The order is dropped when it fails with it.
+func NoRequeue(err error) error { return noRequeueError{err} }
+
+type noRequeueError struct{ error }
+
+func (e noRequeueError) Unwrap() error   { return e.error }
+func (noRequeueError) Is(err error) bool { return err == ErrNoRequeue }
+
 // job is an order and the delivery it came in, which is what gets acked.
 type job[T any] struct {
 	order    T
@@ -155,10 +167,7 @@ func listener[T any](c <-chan job[T], name string, handle func(*T) error) {
 		err := handle(&order.order)
 		since := time.Since(now).Round(time.Millisecond * 10)
 		if err != nil {
-			requeue := true
-			if order.delivery.Redelivered {
-				requeue = false
-			}
+			requeue := !order.delivery.Redelivered && !errors.Is(err, ErrNoRequeue)
 			svipul.Logf("[%2s]: %-15v FAIL %s: %s (requeue: %v)", name, &order.order, since.String(), err, requeue)
 			if requeue {
 				d := requeueDelay()

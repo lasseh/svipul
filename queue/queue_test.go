@@ -74,8 +74,9 @@ func (b *fakeBroker) Reject(tag uint64, requeue bool) error {
 }
 
 type testOrder struct {
-	Target string
-	Fail   bool
+	Target    string
+	Fail      bool
+	NoRequeue bool
 }
 
 // What the queue does with an order once it is off the queue, with no
@@ -96,6 +97,7 @@ func TestOrders(t *testing.T) {
 		{"order that fails", `{"target": "b", "fail": true}`, false, requeued},
 		{"order that fails the second time", `{"target": "c", "fail": true}`, true, dropped},
 		{"order that runs the second time", `{"target": "d"}`, true, acked},
+		{"order that fails and is not worth a second run", `{"target": "e", "fail": true, "norequeue": true}`, false, dropped},
 		{"not an order", `{"target": `, false, dropped},
 	}
 	broker := &fakeBroker{answers: make(map[uint64]string)}
@@ -113,6 +115,9 @@ func TestOrders(t *testing.T) {
 	var ran []string
 	handle := func(o *testOrder) error {
 		ran = append(ran, o.Target)
+		if o.NoRequeue {
+			return NoRequeue(errors.New("nothing answered"))
+		}
 		if o.Fail {
 			return errors.New("it failed")
 		}
@@ -130,7 +135,7 @@ func TestOrders(t *testing.T) {
 			t.Errorf("%s: it was %q, want %q", tc.name, got, tc.want)
 		}
 	}
-	if want := []string{"a", "b", "c", "d"}; !slices.Equal(ran, want) {
+	if want := []string{"a", "b", "c", "d", "e"}; !slices.Equal(ran, want) {
 		t.Errorf("orders that ran: %q, want %q", ran, want)
 	}
 }

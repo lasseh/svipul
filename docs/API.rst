@@ -78,14 +78,19 @@ every Nth minute.
 
 Svipul will avoid sending multiple requests to the same device at the same
 time. Failed requests are retried exactly once at a randomized delay,
-between 1 and 10 seconds later. There is no guarantee that the request will
-succeed after this. Future version may provide better error reporting, but
+between 1 and 10 seconds later, with the one exception below. There is no
+guarantee that the request will succeed after this. Future version may provide better error reporting, but
 current version do not.
 
 A request has failed when the device gave no usable answer. A result that
 cannot be sent on, for example because the database is down, is not a
 failed request: the worker logs it, the result is lost, and the device is
 not asked again.
+
+The exception is a request that got no answer from the device at all. It
+is not retried: the worker waited 9 seconds or more to find that out, and a
+second attempt would keep the requests for other devices waiting as long
+again.
 
 An order is expressed as a JSON object.
 

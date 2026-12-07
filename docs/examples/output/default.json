@@ -10,7 +10,7 @@
     "testit":{
       "type": "dictsplit",
       "field": [],
-      "metadataname":"ifName"
+      "metadataname":"element"
     }
   }
 }
