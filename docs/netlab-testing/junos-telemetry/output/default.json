@@ -25,7 +25,7 @@
     "per_interface": {
       "type": "dictsplit",
       "field": [],
-      "metadataname": "ifIndex"
+      "metadataname": "element"
     },
     "lab_alias": {
       "type": "replace",

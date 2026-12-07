@@ -111,7 +111,7 @@ Everything lives in ``~/jt-lab`` on the server.
 6. Start RabbitMQ as in ``../README.rst``, then from ``~/svipul``::
 
        PGPASSWORD=... ./netlab-bin/svipul-snmp -f docs/netlab-testing/junos-telemetry/lab.toml
-       svipul-addjob -sleep 60s -broker amqp://svipul:svipul@127.0.0.1:5672/ r1.json r2.json sw1.json
+       svipul-addjob -sleep 60s -f docs/netlab-testing/junos-telemetry/lab.toml r1.json r2.json sw1.json
 
    with the order's target replaced by ``clab-ml-16-r1`` and so on.
 7. For traffic: ``ping 10.1.0.2 rapid size 1400 count 5000000`` on r1
@@ -284,7 +284,10 @@ Errors and discards were never non-zero: ping does not make them.
 
 One lesson for ``load.sh``: a Junos ping outlives an ssh client killed
 without a terminal. The first run's client was stopped at about 17:10;
-its ping was still running on r1 at 17:16, and gone by 17:26.
+its ping was still running on r1 at 17:16 (``show system processes
+extensive`` on r1, and the input rate of the port it went out on). When it
+ended has no record. The next look at r1's processes, at 17:27, found only
+the ping ``load.sh`` had started a minute before.
 
 Before production
 =================
@@ -349,6 +352,8 @@ database got three more rows in mode ``snmp``: ``clab-ml-16-sw1``,
 ``clab-ml-16-r1`` and ``clab-ml-16-r2``. They and what was written for
 them are still in the lab database. The scripts and logs are in
 ``~/svipul/results/lab-checks`` on the server (``lc4.sh``, ``lc5.sh``).
+The config ran again on 2026-12-07 with its tag named ``element``: see
+"A database that hangs" below.
 
 The worker started and listened. ``interface-counters`` for
 ``clab-ml-16-sw1`` was ``OK`` and gave 13 rows in ``interface_counters``,
@@ -396,7 +401,125 @@ refused``. ``interface_counters`` has 39 rows per 10 s before the stop,
 none for the minute of it, and 39 again from the first order after the
 start. The worker was not restarted.
 
-Not tested: a database that accepts the connection and then hangs.
+A database that hangs
+=====================
+
+Check L9 of ``../README.rst``, 2026-12-07 from 08:50 to 08:54 CET, svipul
+at 7230b9c, same setup (``lc8.sh``; logs in
+``~/svipul/results/lab-checks-2/dbhang``). The output config is the one
+with the tag named ``element`` (D13). One ``interface-counters`` order
+each for sw1, r1 and r2 first: all ``OK``, 13 rows each in
+``interface_counters``.
+
+Then ``svipul-addjob -sleep 10s`` posted the three orders, and ``docker
+pause jt-lab-timescaledb-1`` froze the database for 92 s, 08:51:49 to
+08:53:21. A paused container still accepts connections and answers
+nothing. ``rabbitmqctl list_queues messages messages_unacknowledged``
+ran every 10 s.
+
+====================  ======  ====  =============
+\                     Orders  FAIL  SNMP requests
+====================  ======  ====  =============
+Before, 32 s          12 OK   0     60
+Paused, 92 s          0       0     50
+After, 49 s           31 OK   8     105
+====================  ======  ====  =============
+
+During the pause ten orders polled their device, the last at 08:52:27,
+and each then waited in the send. That is every listener. From then on
+the worker sent no SNMP request, for 54 s. Its log has no line from
+08:51:47 to 08:53:22: an order is logged when it ends. The queue then
+held 20 orders, 11 of them unacknowledged: the ten that waited, one more
+the worker had been handed (it prefetches ``Workers+1``), and the nine
+posted in the last 30 s. Older ones expired there. ``lc8.log`` labels the
+two numbers "ready unacked"; they are the total and the unacknowledged.
+
+One second after the unpause the ten sends finished: ``OK`` after 54.7 s
+to 1 m 24.7 s. Their 130 rows are in ``interface_counters`` with the time
+of the poll: the 10 s from 08:51:50 to 08:52:20 hold 39, 39, 39 and 13
+rows. So nothing that was polled was lost. The orders still in the queue
+then ran at once, several for one device, and eight were refused for the
+host lock: seven were requeued and one was dropped. Of the 51 orders
+posted, 43 were ``OK`` and one was dropped. The other seven have no line
+in the log: they expired in the queue. The worker was not restarted.
+
+Read in the source, not run: Skogul's ``sql`` sender opens its
+transaction without a timeout (``sender/sql.go``, v0.32.5), so a send
+waits for as long as the database says nothing. G23 in the ADR.
+
+Not tested: a database that is slow but answers, and a hang of more than
+92 s.
+
+The send time limit
+===================
+
+Check L10 of ``../README.rst``, 2026-12-07 from 09:15 to 09:25 CET, svipul
+at 6d8be7c, which waits 10 s for a send (D16, in fc48c8e). Same setup and orders as
+above: three orders every 10 s, ten listeners (``lc9.sh``; logs in
+``~/svipul/results/lab-checks-3``). The database stopped answering three
+times:
+
+- Paused: ``docker pause`` for 92 s, 09:16:52 to 09:18:24, as in L9.
+- Locked: ``LOCK TABLE interface_counters IN ACCESS EXCLUSIVE MODE`` held
+  in a ``psql`` session for 62 s, 09:20:03 to 09:21:05.
+- Locked, with ``statement_timeout=5000`` added to the ``connstr`` of the
+  output config, for 62 s, 09:22:47 to 09:23:49.
+
+The numbers are for the time the database did not answer. "Not done" is
+a send the worker stopped waiting for, "dropped" a result it did not
+send, and "send error" a send the database refused.
+
+==========================  ======  ============  =======  ===========  =============
+\                           Orders  Not done      Dropped  Send error   SNMP requests
+==========================  ======  ============  =======  ===========  =============
+Paused, 92 s                27 OK   10            17       0            135
+Locked, 62 s                18 OK   10            8        0            90
+Locked, with the timeout    15 OK   0             0        15           90
+==========================  ======  ============  =======  ===========  =============
+
+Paused and locked went the same way. Every order was ``OK`` and polled
+its device with five requests, all the way. The first ten were ``OK``
+after 10.02 to 10.05 s with ``send not done after 10s, no longer waiting
+for it``. From the eleventh on, 38 s in, each was ``OK`` in 20 to 50 ms
+with ``send failed: 10 sends are waiting for the output, result
+dropped``. The queue was empty from about 50 s in, where L9 had 20
+orders in it. While the table was locked the database had ten connections of the
+svipul user, all waiting for the lock.
+
+The ten sends that were not waited for finished when the database
+answered again, without a log line. Their 130 rows are in
+``interface_counters`` with the time of the poll, both times: 39, 39, 39
+and 13 rows in the 10 s from 09:17:00 to 09:17:30, and from 09:20:10 to
+09:20:40. The script's own count of the rows failed, so they were counted
+by hand at 09:27, with the query and its result in ``rows.txt`` beside
+the logs. The results that were dropped left no rows: nothing from
+09:17:40 to 09:18:20, and nothing at 09:20:50 and 09:21:00. After that
+every order was ``OK`` with 39 rows per 10 s. The worker was not
+restarted between the two.
+
+With ``statement_timeout=5000`` the database ended each send after 5 s:
+15 orders were ``OK`` after 5.02 to 5.07 s with ``send failed: ... pq:
+canceling statement due to statement timeout (57014)``. The limit of the
+worker was never reached, three connections waited for the lock, and
+none of the 15 results was stored. The last three orders of the lock
+were polled 4 s before it ended. Their sends were still waiting then,
+they were ``OK`` after 4.18 s at 09:23:49, and their 39 rows are stored.
+The table has their 15 requests and counts their ``OK`` as after the
+lock. So the setting works through the ``connstr``, and in this run it
+stored three of 18 results where the worker's limit alone stored ten. It
+is not in the packaged config. What it would add is an end to a
+statement that never finishes on a database that still answers, and
+that was not run.
+
+In the 32 s before the pause r1 gave no answer to two orders, 12 s and
+9 s, and both were dropped without a requeue (D15). The order between
+them was refused twice for the host lock. The fourth was ``OK``. So that
+time has 26 rows per 10 s and not 39. Why r1 gave no answer was not
+looked into.
+
+Not tested: a hang that never ends, where the ten sends stay and every
+result is dropped until the worker is restarted, a ``statement_timeout``
+above 10 s, and ``lock_timeout``.
 
 Cleaning up
 ===========

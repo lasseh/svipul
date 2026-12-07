@@ -78,14 +78,33 @@ every Nth minute.
 
 Svipul will avoid sending multiple requests to the same device at the same
 time. Failed requests are retried exactly once at a randomized delay,
-between 1 and 10 seconds later. There is no guarantee that the request will
-succeed after this. Future version may provide better error reporting, but
+between 1 and 10 seconds later, with the one exception below. There is no
+guarantee that the request will succeed after this. Future version may provide better error reporting, but
 current version do not.
 
 A request has failed when the device gave no usable answer. A result that
 cannot be sent on, for example because the database is down, is not a
 failed request: the worker logs it, the result is lost, and the device is
 not asked again.
+
+The worker waits 10 seconds for a result to be taken, by a database that
+has stopped answering say. Then it logs that and goes on with the next
+order. Such a result is not lost yet: it is stored if the database
+answers again. While as many results as the worker has listeners
+(``Workers``) wait like that, every further result is logged and lost.
+
+The exception is a request that got no answer from the device at all. It
+is not retried: the worker waited 9 seconds or more to find that out, and a
+second attempt would keep the requests for other devices waiting as long
+again.
+
+A device that gives no answer still holds one of the worker's listeners
+for those 9 seconds. That sets how many such devices one round of orders
+can have: about three for each listener within an order's 30 seconds,
+so about 30 with the default ``Workers=10``. Measured with 31, the orders
+for the devices that did answer ran 27 seconds after they were posted.
+With more of them, expect such orders to expire before a listener is
+free; that was not measured. A higher ``Workers`` raises the number.
 
 An order is expressed as a JSON object.
 

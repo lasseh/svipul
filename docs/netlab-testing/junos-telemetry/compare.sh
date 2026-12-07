@@ -5,7 +5,8 @@
 # ge-0/0/* interfaces from the CLI, posts one order for TARGET, reads the
 # CLI again, and prints each SQL value beside the CLI field it maps to:
 # "same" when both CLI reads and the value are equal, "within" when the
-# value lies between the reads, else "DIFFERS". GNMI_HOST's newest
+# value lies between the reads, else "DIFFERS". A CLI field that one of
+# the reads does not have is "MISSING". GNMI_HOST's newest
 # non-null value per column is up to a minute older (10 s samples, and
 # its clock runs behind), so it is "older" when at or below the CLI.
 #
@@ -32,7 +33,8 @@ verdicts() {
 		 in_broadcast_pkts: "mac.input-broadcasts", out_broadcast_pkts: "mac.output-broadcasts",
 		 in_errors: "in.input-errors", out_errors: "out.output-errors",
 		 in_discards: "in.input-drops", out_discards: "out.output-drops"} as $map
-		| def judge($v; $lo; $hi): if $v == null then "-" elif $lo == $v and $v == $hi then "same"
+		| def judge($v; $lo; $hi): if $v == null then "-" elif $lo == null or $hi == null then "MISSING"
+			elif $lo == $v and $v == $hi then "same"
 			elif $lo <= $v and $v <= $hi then "within" else "DIFFERS" end;
 		def older($v; $lo; $hi): if $v == null then "-" elif $lo == $v and $v == $hi then "same"
 			elif $v <= $hi then "older" else "DIFFERS" end;
@@ -44,16 +46,19 @@ verdicts() {
 }
 
 # The self-check: a match, a value between the reads, an older one, a
-# planted difference and a missing value must each get their verdict.
+# planted difference, a missing value and a CLI field missing from the
+# first read must each get their verdict. jq sorts null below every
+# number, so without its own verdict the last one would be "within".
 want=$(printf '%s\t%s\t%s\n' \
 	in_octets 'snmp 10 same' 'gnmi 10 same' \
 	out_octets 'snmp 15 within' 'gnmi 5 older' \
 	in_unicast_pkts 'snmp 25 DIFFERS' 'gnmi 25 DIFFERS' \
-	out_unicast_pkts 'snmp null -' 'gnmi - -')
+	out_unicast_pkts 'snmp null -' 'gnmi - -' \
+	in_multicast_pkts 'snmp 15 MISSING' 'gnmi - -')
 got=$(verdicts '{"p":{"ts.input-bytes":10,"ts.output-bytes":10,"mac.input-unicasts":10}}' \
-	'{"p":{"ts.input-bytes":10,"ts.output-bytes":20,"mac.input-unicasts":20}}' \
-	'{"p":{"in_octets":10,"out_octets":15,"in_unicast_pkts":25}}' \
-	'{"p":{"in_octets":10,"out_octets":5,"in_unicast_pkts":25}}' | cut -f2,5,6 | sed -n 1,4p)
+	'{"p":{"ts.input-bytes":10,"ts.output-bytes":20,"mac.input-unicasts":20,"mac.input-multicasts":20}}' \
+	'{"p":{"in_octets":10,"out_octets":15,"in_unicast_pkts":25,"in_multicast_pkts":15}}' \
+	'{"p":{"in_octets":10,"out_octets":5,"in_unicast_pkts":25}}' | cut -f2,5,6 | sed -n 1,5p)
 [ "$got" = "$want" ] || { printf '%s: self-check failed, got:\n%s\n' "$0" "$got" >&2; exit 1; }
 
 [ $# -ge 5 ] || { echo "usage: $0 TARGET ADDRESS SNMP_HOST GNMI_HOST|- IFACE..." >&2; exit 2; }
@@ -111,7 +116,7 @@ sed "s/clab-ml-14-netops-router-1/$target/" docs/examples/orders/lab/interface-c
 n=$(wc -l <results/jt/worker.log)
 
 before=$(cli "$@")
-./netlab-bin/svipul-addjob -broker amqp://svipul:svipul@127.0.0.1:5672/ "$order" 2>/dev/null
+./netlab-bin/svipul-addjob -f docs/netlab-testing/junos-telemetry/lab.toml "$order" 2>/dev/null
 timeout 20 sh -c "until tail -n +$((n + 1)) results/jt/worker.log | grep -q ' OK \| FAIL '; do sleep 0.2; done"
 after=$(cli "$@")
 tail -n +$((n + 1)) results/jt/worker.log | grep ' OK \| FAIL '

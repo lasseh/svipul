@@ -158,7 +158,8 @@ saves what the worker logged and sent to ``results/<order>.log`` and
 	jq -c '.metrics[] | [.metadata.target, .data.ifName, .data.ifOperStatus]' results/elements.json
 
 Do not truncate ``out.json`` or ``worker.log`` while the worker runs: it
-keeps writing at its old offset. ``svipul-addjob -sleep 60s <orders>``
+keeps writing at its old offset.
+``svipul-addjob -f docs/netlab-testing/lab.toml -sleep 60s <orders>``
 posts the same orders every minute. That is the shell scheduler of R4.
 
 To stop, press Ctrl-C in the worker's session and run
@@ -436,10 +437,13 @@ T10 Pass
 T11 Pass, with one blip
 	With the maps cleared, nine nodes were OK in 50 to 160 ms. router-4's
 	map build got no answer to its GetBulk or the retry (9 s), was requeued
-	after 3 s and was OK in 60 ms: 12.6 s for all ten. Those requests never
-	reached its agent (84 packets in, 84 out, no drops), five more cold runs
-	were OK in 40 to 50 ms, and the other nodes polled for the first time
-	had no such trouble. With the maps cached, all ten were OK in 20 to
+	after 3 s and was OK in 60 ms: 12.6 s for all ten. Its agent counted
+	no dropped request: ``netlab connect -q netops-router-4 show snmp
+	statistics`` gave 84 packets in, 84 out and 0 for every kind of drop.
+	Those are counters since the agent started, and the output was not
+	saved. Five more cold runs were OK in 40 to 50 ms, and the other nodes
+	polled for the first time had no such trouble. X3 below has a capture
+	of a node that gives no answer. With the maps cached, all ten were OK in 20 to
 	50 ms, 1.0 s in all. Per node, from ``worker.log``:
 
 	============ ====================== ==============
@@ -463,9 +467,13 @@ T12 Pass
 T13 Pass
 	The IPv6 literal works on evo-1. For a clab name svipul used IPv4, on
 	evo-1 and router-1 both, although ``getent ahosts`` lists the IPv6
-	address first: the static binary uses Go's own resolver, whose RFC 6724
-	order puts IPv4 ahead of ULA IPv6 (``fd00::/8``). On this lab a name
-	with both addresses means IPv4 (G7).
+	address first. The capture is ``/tmp/t13.pcap.txt`` on the lab server:
+	``sudo tcpdump -lni nl_mgmt_14 -c 4 "udp port 161 and (host ...)"``
+	around one ``get-system`` order for each name, and it holds a request
+	and an answer over IPv4 for each node, at 15:03:10 and 15:03:11. On
+	this lab a name with both addresses meant IPv4 (G7). Why Go's resolver
+	chose IPv4 was not looked into: RFC 6724, which puts IPv4 ahead of ULA
+	IPv6 (``fd00::/8``), is a likely reason, not one a run showed.
 
 T14 Pass, with ten blips like T11's
 	15:06 to 17:06, 1200 orders, 120 per node. With nine requeues that
@@ -476,9 +484,9 @@ T14 Pass, with ten blips like T11's
 	16:31 timed out too and was dropped (R7); its next order, a minute
 	later, was OK. No snmpget ran alongside, so the pass criterion's check
 	is not met to the letter. Each node answered again within a minute,
-	and the blips came only from the vJunos builds, so this looks like the
-	lab. A capture on ``nl_mgmt_14`` during a soak would tell whether the
-	VM or the path drops the requests.
+	and the blips came only from the vJunos builds. Nothing in this run
+	showed whether the node or the path lost the requests. X3 below has a
+	capture.
 
 	Worker RSS (``ps -o rss``) had a median of 72.6 MiB in the first ten
 	minutes, and 74.4 MiB in the last ten minutes of each hour. It ranged
@@ -486,15 +494,22 @@ T14 Pass, with ten blips like T11's
 	socket, the AMQP connection. The queue was empty, with nothing
 	unacked. Six maps were built in the first run. The other four were
 	still cached from T15's run a minute before. All ten aged out at
-	16:06:03 and were rebuilt once in that run. InfluxDB holds twelve
-	points per OK run: 1440 per node, and 1428 for router-2.
+	16:06:03 and were rebuilt once in that run. The open files are from
+	``ls -l /proc/<pid>/fd``, the queue from ``rabbitmqctl list_queues name
+	messages messages_unacknowledged consumers`` (``svipul 0 0 1``), both
+	at 17:08 and not saved. InfluxDB holds an ``ifHCInOctets`` point per
+	interface, twelve per OK run: a Flux ``count()`` of that field per
+	target from 15:05 to 17:07 gave 1440 for nine nodes and 1428 for
+	router-2. The worker log of the soak was ``/tmp/soak.log``, which is
+	gone; the RSS samples are in ``results/soak/rss``.
 
 T15 Pass on InfluxDB v2.10.1
 	That was ``influxdb:latest`` that day. Twelve ifHCInOctets points per
 	node from T3; the Counter64, Counter32 and Gauge32 values are stored as
 	``unsignedLong``, the rest as strings. The tags are ``target`` and
 	``ifName``, and the data has a string field ``ifName`` too. InfluxDB 2
-	keeps both; 3.x is said to refuse a name used for a tag and a field.
+	keeps both. Whether 3.x refuses a name used for a tag and a field was
+	not run and has no source in the session that wrote this.
 	Production's major is still not confirmed.
 
 	This said until 2026-12-06 that the tag holds the ifIndex. The run
@@ -503,7 +518,10 @@ T15 Pass on InfluxDB v2.10.1
 	of the result's data. In ``make agenttest`` that is the name for a
 	GetElements order (``eth0``), the index for a walk without a key
 	(``1``) and ``0`` for a GET of ``sysName.0``. Nobody has read the
-	tag's values back from the lab's InfluxDB.
+	tag's values back from the lab's InfluxDB. Since 2026-12-07 the
+	packaged config names the tag ``element`` (D13);
+	``output-influx/default.json`` here is the config of this run and
+	keeps ``ifName``.
 
 The fixes of 2026-12-06, on the lab
 ===================================
@@ -545,7 +563,7 @@ L3 IPv4 when IPv6 gives no answer (D10). Pass
 	answer over IPv4 either, for 9 s. Both were OK on the requeue, which
 	went straight to IPv4, and a repeat on router-5 was answered at once.
 	T11 saw the same blip on a map build for router-4, before this change.
-	All three nodes run 23.4.
+	All three nodes run 23.4. X3 below has a capture of it.
 
 L4 A database that is down (D12). Pass
 	See "A database that is down" in ``junos-telemetry/README.rst``.
@@ -582,6 +600,112 @@ L6 Targets that do not answer. Measured, and a gap: G22
 	five nodes were moved to IPv4: four were OK 3 s late, and router-5
 	failed once, as under L3.
 
-Not tested in that run: ``IPv6First=false``; a node that answers over IPv6
-and then stops; an agent that answers the first request with an error; a
-session that started with one try losing a later packet.
+The second run, 2026-12-07
+==========================
+
+Labs 14 and 16 on 2026-12-07 from 08:11 to 08:54 CET, ten listeners,
+RabbitMQ as in step 3. X3 ran first, with the worker of the section above.
+The rest ran with svipul at 7230b9c, which drops an order that got no
+answer (D15) and names the tag ``element`` (D13). The scripts (``lc6.sh``
+to ``lc8.sh``) are in ``~/svipul/results/lab-checks`` on the server, the
+logs and captures in ``results/x3`` and ``results/lab-checks-2``.
+
+X3 Why a 23.4 node gives no answer. Found for a node left alone for hours
+	Ten rounds from 08:11 to 08:46 (``lc6.sh``), each with a ``ClearMap``
+	and an ``interface-counters`` order, which builds the map, for
+	router-3, router-4 and router-5 (23.4) and for router-1 and switch-1
+	(26.2). The script waited 20, 20, 60, 60, 180, 180, 300, 300 and 600 s
+	between the rounds, so the orders of one round were posted 60 to 641 s
+	after those of the round before (``run.log``). Rounds 2, 4, 6 and 8
+	used the IPv4 address, the others the name. ``tcpdump -ni nl_mgmt_14
+	"(arp or icmp6 or udp port 161) and (host ...)"`` ran for the 40 s of
+	each round (``r1.cap`` to ``r10.cap``). The last worker before this
+	had stopped at 23:57 the evening before. Whether anything else sent
+	the nodes a packet in those eight hours is not known.
+
+	In the first rounds the three 23.4 nodes answered nothing: router-5
+	for 72 s after the first request, router-4 for 76 s and router-3 for
+	135 s. The requests left the server. In the captures of that time the
+	server asked for each node's MAC address 10 to 16 times and got one
+	reply, just before the node's first SNMP answer. The nodes asked for
+	the server's MAC address 3 to 7 times, and the captures have the
+	server's reply to each. So the node sent and did not take in, ARP included,
+	and no request svipul could have sent would have been answered.
+	router-1 and switch-1, left alone as long, answered the first request
+	within 4 ms.
+
+	Once a node had answered it kept answering. Rounds 4 to 10 had 21
+	orders for the 23.4 nodes, the last ones 340 and 641 s after the
+	orders before them. All were ``OK`` with every request answered.
+
+	The 12 s failures under L3 look the same in the worker log of that
+	run, with shorter silences. router-3 got an snmpget from ``lc1.sh`` at
+	23:51, its order of 23:52:32 got no answer, and the requeue was ``OK``
+	at 23:52:52. router-5 got one from ``lc2.sh`` seconds before its order
+	of 23:54:47 got no answer, and the requeue was ``OK`` at 23:55:07.
+	When either node had last been sent a packet before that is not in
+	the logs, and no capture ran. The ten timeouts of T14's soak are not
+	explained by this: every node was polled once a minute there.
+
+L7 Targets that do not answer, with D15. Pass for the mixes of L6
+	The orders and the three posts of L6 again (``lc7.sh``).
+
+	==================================  ========  ================================
+	Order of the post                   Nodes OK  Seconds after the post
+	==================================  ========  ================================
+	The ten for the nodes alone         10 of 10  0 to 3
+	The 31 first, then the ten          10 of 10  all at 27
+	Mixed, three silent to one node     10 of 10  0, 0, 9 (four), 18 (three), 27
+	==================================  ========  ================================
+
+	Each of the 31 silent orders failed once, with ``(requeue: false)``,
+	and none ran a second time. The queue was empty 40 s after the second
+	post, where it was 44 s in L6, and 37 s after the third. In the second
+	row
+	the ten ran 3 s before they would have expired, so 31 silent targets
+	is about what ten listeners carry inside the 30 s of an order (G22).
+	More than 31 was not run.
+
+L8 ``IPv6First=false``. Pass
+	The worker with ``lab.toml`` plus ``IPv6First=false``, and
+	``get-system`` for ``clab-ml-14-netops-evo-1`` twice. Both were ``OK
+	0s``. The capture has two requests and two answers, all over IPv4
+	(``192.168.14.102``), and the debug log has ``session to
+	192.168.14.102:161`` and no line about IPv6. L2 had IPv6 for this
+	name.
+
+L9 A database that hangs. A gap: G23
+	See "A database that hangs" in ``junos-telemetry/README.rst``.
+
+L10 The send time limit (D16). Pass, 2026-12-07 at 09:15 CET
+	L9 again with svipul at 6d8be7c, and the same with a locked table.
+	Every order polled its device while the database did not answer, and
+	the ten results the worker stopped waiting for were stored when it
+	did. See "The send time limit" in ``junos-telemetry/README.rst``.
+
+The two script changes of 2026-12-07 ran in the same pass. ``run.sh -w 3
+get-system 192.168.14.201``, a target that does not answer, printed
+``run.sh: not every order had ended after 3 s``; ``run.sh -w 20
+get-system clab-ml-14-netops-evo-1`` printed the ``OK`` line and no such
+line. ``junos-telemetry/compare.sh`` without arguments printed its usage
+and left with 2 on the server's jq 1.7, so its self-check passed there.
+
+Not tested
+==========
+
+- A node that answers over IPv6 and then stops, and an agent that answers
+  the first request with an error. Tests in ``snmp/family_test.go`` cover
+  both without a network.
+- A session that started with one try losing a later packet. The
+  ``session`` package has no tests either.
+- How long a 23.4 node has to be left alone before it goes silent as in
+  X3. Ten minutes was not enough. A night was, if nothing else on the
+  server polled the nodes in it.
+- What lost the requests in T14's soak.
+- More than 31 silent targets in one round with D15 (L7).
+- A database that never answers again, and one that is slow but answers
+  (L10).
+- Why Go's resolver chose IPv4 for a name with both families (T13).
+- Whether InfluxDB 3.x takes a name used for a tag and a field (T15).
+  InfluxDB is not a target (D8).
+- Real hardware, and a slow device (R22). Every node here is a VM.

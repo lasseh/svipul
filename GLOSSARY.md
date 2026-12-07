@@ -14,6 +14,11 @@ _Avoid_: Job, request
 Whatever publishes orders.
 _Avoid_: Client, caller
 
+**Element**:
+One of the things a table on a device has a row for, such as an interface,
+known by its key. A `GetElements` order says which elements it wants.
+_Avoid_: Row, instance
+
 **Collector**:
 A program that takes orders for one collection protocol. `svipul-snmp` is
 the SNMP collector.

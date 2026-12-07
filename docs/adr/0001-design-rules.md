@@ -87,7 +87,10 @@ replaceable. Anything that needs knowledge of the wider system stays outside it.
   *Stated: README design goals ("Shield network hardware from accidental or
   intentional flooding") and feature list.*
 - **R7. Drop work rather than pile it up.** A failed order is requeued once
-  after a random 1–10 s delay, then dropped. Orders are not persistent:
+  after a random 1–10 s delay, then dropped. An order whose target gave no
+  answer at all is dropped at once (D15), and so is a result when
+  `Workers` sends already wait for the output (D16). Orders are not
+  persistent:
   `svipul-addjob` publishes them with a TTL (default 30 s) and without the
   persistent flag, and a worker prefetches only `Workers+1` messages. The
   queue itself is declared durable, only because RabbitMQ 4.4 refuses a queue
@@ -215,7 +218,9 @@ replaceable. Anything that needs knowledge of the wider system stays outside it.
   order fields, modes or result shape updates `docs/API.rst` and adds or
   updates an order under `docs/examples/orders/` in the same change. A release
   gets a `docs/NEWS` entry in the existing heading format
-  (`build/release-notes.sh` parses it). Project docs are reStructuredText.
+  (`build/release-notes.sh` parses it). `make release` refuses to tag
+  without it, and the release on GitHub takes its notes from it. Project
+  docs are reStructuredText.
   *Inferred from practice.*
 - **R22. Verify against a real agent, including a slow one.** Unit tests cover
   pure logic. Behaviour is checked by running example orders against snmpd
@@ -223,9 +228,8 @@ replaceable. Anything that needs knowledge of the wider system stays outside it.
   possible, real switch hardware. Host aliases fake many devices for lock
   testing. The gate is `make check` (tests under the race detector, gofmt,
   vet, golangci-lint, and docutils parsing every `.rst` file). `make hooks`
-  makes git run it before each commit. `.github/workflows/check.yml` is
-  there to run it on each push, and has not run yet: nothing has been
-  pushed since it was added.
+  makes git run it before each commit, and `.github/workflows/check.yml`
+  runs it on each push.
   *Stated: `docs/examples/orders/README.rst`, `docs/snmpd-testing/README.rst`.*
 - **R23. Licence and headers stay.** LGPL-2.1, also for the fork. Every Go
   file carries the licence header with copyright and author; new files get
@@ -310,7 +314,18 @@ Codes are not reused. Fixed, and gone from the list:
   order now, before it was once, each lookup with a limit of 3 s.
   `IPv6First=false` in `snmp.toml` gives the old behaviour. The tests fake
   the resolver and the device (`snmp/family_test.go`); seen on Junos in
-  L2 and L3.
+  L2 and L3, and with the setting off in L8.
+- 2026-12-07: G23. A database that accepted the connection and then said
+  nothing stopped the worker. Skogul's `sql` sender waits without a
+  timeout, the send was inside the listener, and after `Workers` orders
+  every listener waited. With the lab database paused for 92 s, ten orders
+  polled their device, and the worker then sent no request for 54 s and
+  logged nothing until the pause was over (L9 in
+  `docs/netlab-testing/README.rst`). D12 covers a send that fails, not one
+  that does not come back. Now a listener waits 10 s for the send and
+  takes its next order (D16). `TestRunDoesNotWaitForAStuckOutput` in
+  `cmd/svipul-snmp` has an output that takes a result and says nothing.
+  Seen with the database paused and with its table locked: L10.
 - 2026-12-07: G16. `smierte` uses gomib in place of gosmi, which has had
   no release since 2022. gomib keeps the numbers of the bits in a textual
   convention, so the byte 0x28 that Junos sends for `lldpLocSysCapEnabled`
@@ -373,8 +388,8 @@ shown it: no order so far keys on such a column.
   a column of bytes, `lldpRemChassisId` say, would get names that JSON
   turns into U+FFFD (R13).
 
-G22 was measured on the netlab lab on 2026-12-06 (L6 in
-`docs/netlab-testing/README.rst`).
+G22 was measured on the netlab lab on 2026-12-06 and again, with D15, on
+2026-12-07 (L6 and L7 in `docs/netlab-testing/README.rst`).
 
 - **G22.** Orders for targets that do not answer keep the others from
   running. A failed order holds its listener for the attempt, 9 s, and for
@@ -382,7 +397,11 @@ G22 was measured on the netlab lab on 2026-12-06 (L6 in
   such orders posted ahead of orders for ten nodes that answer held every
   listener past the 30 s an order has: none of the ten ran. Mixed three to
   one, six of ten ran, the last after 28 s. A name with both address
-  families adds 3 s the first time (D10). Not decided what to do.
+  families adds 3 s the first time (D10). D15 takes the requeue away from
+  such orders. With it all ten ran in both mixes: 27 s after the post
+  when the 31 came first, 3 s before they would have expired. That moves
+  the limit and does not remove it: every silent target still holds a
+  listener for 9 s, and about three of them per listener fill the 30 s.
 
 ## Decisions
 
@@ -443,22 +462,58 @@ in `GLOSSARY.md` since the same day.
 - **D12 (answers G21).** A result that cannot be sent does not fail its
   order. The order is acked and the failed send is logged. That sample is
   lost, and the next order repairs it (R7).
-- **D13.** The tag `dictsplit` adds in the packaged output config is named
-  `ifIndex`, for what it holds. It was `ifName`, beside a field of that
-  name that holds the name (T15 in `docs/netlab-testing/README.rst`).
+- **D13.** The tag `dictsplit` adds is named `element`, in the packaged
+  output config and in the two configs for junos-telemetry. Made by Lasse
+  on 2026-12-07. `dictsplit` makes the tag from each top-level key of the
+  result's data. `make agenttest` shows what that is: the element's key
+  for a GetElements order (`eth0`, or an address with the key
+  `ipAdEntAddr`), the index for a walk without a key, and `0` for a GET
+  of `sysName.0`. The name was `ifName` in the packaged config, beside a
+  field of that name, and `ifIndex` in the other two. Nothing reads the
+  tag: the query for junos-telemetry's database takes the name from the
+  data. That config wrote its rows with the new name in lab 16 on
+  2026-12-07 (L9).
 
-  Not changed. Claude found after the decision, on 2026-12-06, that T15
-  had it wrong, so D13 waits for Lasse again. `dictsplit` makes the tag
-  from each top-level key of the result's data. `make agenttest` shows
-  the name there for an order with a key (`eth0` for a GetElements order,
-  an address for one with the key `ipAdEntAddr`) and the index for a walk
-  without a key. So `ifIndex` would be the wrong name for the orders the
-  config is used with. The two configs for junos-telemetry already call
-  the tag `ifIndex`; nothing reads it there.
+  The first D13, of 2026-12-06, named the tag `ifIndex`. It rested on T15
+  in `docs/netlab-testing/README.rst`, which had what the tag holds wrong,
+  and was not built.
 - **D14 (on G18).** Lasse fixes G18 later. The bug is in Skogul's
   `dictsplit`, and nothing changes in svipul for it now. With the output
   of D8 the copies end as calls the database function skips. Seen in lab
   16 on 2026-12-06: a walk keyed on OIDs was OK and wrote no row.
+- **D15 (answers G22 in part).** An order whose target gave no answer at
+  all is not requeued. Made by Lasse on 2026-12-07. The second run held a
+  listener for 9 s more, after the 1–10 s sleep, for the same result. The
+  next order repairs a missed poll (R7). Every other failure is requeued
+  once as before: a target that is locked, an agent that answers with an
+  error, a walk that stops after its first answer. "No answer" is any
+  failed request on a session nothing has answered on yet
+  (`session.ErrNoAnswer`), so a request the worker could not send counts
+  too. The cost: a target
+  that misses one request and would have answered the next loses that
+  sample, where it was only late before (L3 in
+  `docs/netlab-testing/README.rst` saw two such on Junos 23.4, and X3
+  there has a capture of a node in that state). Seen on Junos on
+  2026-12-07: L7.
+- **D16 (answers G23).** A listener waits 10 s for the output to take a
+  result, then logs that and takes its next order. Made by Lasse on
+  2026-12-07. The order is acked as in D12. The send is not stopped,
+  since Skogul has no way to stop one: it goes on by itself, and the
+  result is stored if the output comes back. At most `Workers` sends wait
+  for the output at a time. A result that comes when that many wait is
+  dropped with a log line (R7), so a worker holds no more than `Workers`
+  results and database connections however long the output hangs. The
+  cost: the first `Workers` orders after the output stops each hold a
+  listener for the 10 s, and the count includes sends still inside their
+  10 s, so with five sends hung only five listeners can send at a time.
+  The limit is not a setting. Seen in lab 16 on 2026-12-07 (L10 in
+  `docs/netlab-testing/README.rst`), with the database paused and with
+  its table locked: the first ten orders took 10 s each, the rest were
+  `OK` at once with their result dropped, and the ten sends stored their
+  rows when the database answered. `statement_timeout` in the `connstr`
+  was tried there too and is not in the packaged config: at 5 s it stored
+  three of the 18 results of a 62 s lock, where the limit alone stored
+  ten.
 - **D17.** A `2x` display hint is written in full, with four hex digits
   in each group, and so is an InetAddress of 16 bytes:
   `0e00:65ff:fe08:ef00`, `0000:0000:0000:0000:0000:0000:0000:0000`. That

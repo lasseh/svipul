@@ -9,6 +9,11 @@
 /netlab-bin/
 *.rpm
 /x86_64/
+/aarch64/
+/rpm-prep/
+/dist-prep/
+/svipul-*.tar.gz
+/notes
 /build/redhat-svipul.spec
 /.scratch/
 /.claude/worktrees/
