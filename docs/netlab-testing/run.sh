@@ -25,7 +25,7 @@ for t in "$@"; do
 done
 lines=$(wc -l <worker.log)
 bytes=$(stat -c %s out.json)
-./netlab-bin/svipul-addjob -broker amqp://svipul:svipul@127.0.0.1:5672/ "$dir"/*.json 2>/dev/null
+./netlab-bin/svipul-addjob -f docs/netlab-testing/lab.toml "$dir"/*.json 2>/dev/null
 rm -r "$dir"
 timeout "$w" sh -c "until [ \$(tail -n +$((lines + 1)) worker.log | grep -c -E ' OK |requeue: false') -ge $# ]; do sleep 0.5; done" ||
 	echo "run.sh: not every order had ended after $w s" >&2
