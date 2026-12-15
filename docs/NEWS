@@ -1,7 +1,7 @@
 v0.1.2
 ======
 
-Release date: 2026-12-07
+Release date: 2026-12-15
 
 The first release of the fork at github.com/lasseh/svipul. The order
 format and the shape of the result are the same. The design rules this
@@ -47,6 +47,12 @@ Fixes:
   elements match nothing is done, and nothing is sent (G5).
 - A result that cannot be sent no longer fails its order, so the device
   is not polled twice (D12).
+- An output that took the connection and then said nothing, such as a
+  paused database, stopped the worker: every listener waited in its
+  send (G23). A listener now waits 10 s and takes its next order. The
+  send goes on, and its result is stored if the output comes back. At
+  most ``Workers`` sends wait at a time; a result past that is dropped
+  with a log line (D16).
 - An order whose target gave no answer is not requeued (D15).
 - A target name with both IPv6 and IPv4 addresses is polled over IPv6
   first, IPv4 if that gets no answer (D10). ``IPv6First=false`` turns
