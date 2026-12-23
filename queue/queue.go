@@ -57,8 +57,9 @@ import (
 // Name is the queue the orders are on.
 const Name = "svipul"
 
-// reconnectDelay is the wait before a new attempt to reach the broker.
-const reconnectDelay = 5 * time.Second
+// reconnectDelay is the wait before a new attempt to reach the broker. It
+// is a variable so the tests do not have to wait.
+var reconnectDelay = 5 * time.Second
 
 // requeueDelay gives the wait before a failed order goes back on the
 // queue. It is a variable so the tests do not have to wait.
