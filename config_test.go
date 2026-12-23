@@ -48,6 +48,9 @@ func TestParseConfig(t *testing.T) {
 		{"MaxMapAge=3600\n", true}, // 3600 nanoseconds: every order would walk
 		{"Worker=20\n", true},
 		{`Community="secret"`, true},
+		// Without quotes the parser quotes what it found instead of text.
+		{"DefaultCommunity=secret\n", true},
+		{"Workers=1\nDefaultCommunity=\"secret\n", true},
 	}
 	for _, tc := range tests {
 		t.Run(tc.toml, func(t *testing.T) {

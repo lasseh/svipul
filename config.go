@@ -24,6 +24,7 @@
 package svipul
 
 import (
+	"errors"
 	"fmt"
 	"time"
 
@@ -161,6 +162,11 @@ var Config = conf{
 func ParseConfig(f string) error {
 
 	md, err := toml.DecodeFile(f, &Config)
+	// The parser quotes what it did not understand. That can be a community
+	// without quotes around it, and this goes in the log.
+	if bad, ok := errors.AsType[toml.ParseError](err); ok {
+		return fmt.Errorf("configuration file does not parse: line %d, last key %q (text needs quotes)", bad.Position.Line, bad.LastKey)
+	}
 	if err != nil {
 		return fmt.Errorf("failed to read configuration file: %w", err)
 	}
