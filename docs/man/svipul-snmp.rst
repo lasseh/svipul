@@ -25,7 +25,8 @@ Svipul is a toolset for collecting data from network devices. svipul-snmp
 details the SNMP collector/poller.
 
 Svipul listens to instructions, called orders, on a RabbitMQ queue and
-transmits results back.
+sends the results on with Skogul. API.rst, among the documentation that is
+installed with it, describes the orders and the results.
 
 It is in heavy development. Expect significant changes.
 

@@ -22,7 +22,9 @@ DESCRIPTION
 ===========
 
 Svipul is a toolset for collecting data from network devices. svipul-addjob
-is a small utility for adding jobs to the rabbitMQ queue.
+is a small utility for adding jobs to the rabbitMQ queue. API.rst, among
+the documentation that is installed with it, describes what goes in an
+order-file.
 
 It is in heavy development. Expect significant changes.
 

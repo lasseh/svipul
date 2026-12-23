@@ -109,7 +109,8 @@ replaceable. Anything that needs knowledge of the wider system stays outside it.
   name↔index map, then send exact GETs. New polling features follow that shape
   (discover infrequently, fetch exactly). Request sizes stay bounded (50 OIDs
   per GET, 10 max-repetitions, 1 retry, 3 s timeout); change them only after
-  testing on slow hardware.
+  testing on slow hardware. An agent that finds a GET too big for one answer
+  is asked for half (D18).
   *Stated: `docs/API.rst` "Walk" and "GetElements"; diagram note on the
   inventory looper.*
 
@@ -192,8 +193,10 @@ replaceable. Anything that needs knowledge of the wider system stays outside it.
   the plain version.
   *Stated in those commit messages.*
 - **R18. Logging: one line per order, debug free when off, no secrets.** Keep
-  the `[listener]: target OK|FAIL duration` line as the operational log. Use
-  `svipul.Debugf` in hot paths. Redact credentials (da1ca18).
+  the `[listener]: target OK|FAIL duration` line as the operational log. What
+  there is to say about an order that went well, such as values that are
+  missing, goes in parentheses at the end of that line. Use `svipul.Debugf`
+  in hot paths. Redact credentials (da1ca18).
   *Stated: `log.go`.*
 - **R19. Config is one TOML file with compiled-in defaults that run out of
   the box. No new command-line flags.** A new setting is a field in
@@ -526,3 +529,34 @@ in `GLOSSARY.md` since the same day.
   `0:0:0:0:0:0:0:0`), and gosmi kept two digits (`00:00:00:00:00:00:00:00`).
   Lasse chose the full form. `smierte_test.go` pins it, so a gomib upgrade
   that changes it fails there.
+
+Made by Lasse on 2026-12-23, on the findings of a review of the whole
+repository.
+
+- **D18.** An agent that answers a GET with `tooBig` is asked for half as
+  many OIDs, down to one, for the rest of that request. The order failed
+  before, also on its second run, so such a device was never polled.
+  `genErr` still fails the order. It says that something is wrong with the
+  agent and not what, and asking for less has not been seen to help. The
+  error names the OID.
+- **D19.** When an order asks for the key column, the name in the answer is
+  compared with the map. If it is not the same, the device has given its
+  rows new indexes: the map is dropped and the order fails, so nothing is
+  sent under the wrong name and the one retry gets a new map. It costs no
+  request. An order without the key column has nothing to compare and is
+  sent as before.
+- **D20.** Values that reached the database wrong are changed. The NULs at
+  the end of a text with a display hint go, since Postgres takes no string
+  with one. An OCTET STRING that no loaded MIB covers is text or hex, by the
+  rule of G19. It was base64.
+- **D21.** What we can tell is a mistake is refused. `elements` in an order
+  that is not GetElements is, like an order without a mode (D7), and so is a
+  key we do not know in the config file. A field we do not know in an order
+  is only logged: an issuer may be newer than the worker.
+- **D22.** The database protects its other users from svipul with a
+  `CONNECTION LIMIT` on svipul's role. Skogul opens one connection for each
+  send, up to `Workers` of them (D16), and at 100 Postgres has none left for
+  anybody else. A send over the limit fails and its result is lost. A limit
+  in Skogul's `sql` sender would make such a send wait instead (`MaxConns`,
+  written for the fork of Skogul). The release svipul is built with does not
+  have it.

@@ -196,9 +196,9 @@ The documentation here provides examples of un-transformed JSON output. The
 most common transformation applied will be splitting nested data of, e.g.,
 GetElements into individual metrics.
 
-**However**, the primary use-case so far is storing data in InfluxDB. If
-this applies to you, assume that anything referred to as Metadata is
-available as tags, and the rest is data.
+If you store the results in InfluxDB, anything referred to as Metadata is
+available as tags, and the rest is data. For PostgreSQL there is an example
+in ``docs/examples/output-junos-telemetry/``.
 
 An OCTET STRING is sent as text or as hex. With a ``DISPLAY-HINT`` in the
 MIB it is printed as the hint says: ``36:e9:f1:4f:ab:45`` for
@@ -327,8 +327,8 @@ covers the OID. An index on a column or a scalar is ignored: ``ifName.501``
 walks all of ``ifName``.
 
 With a ``Key`` the rows are named by that column, as in GetElements, and
-not by their index. Get does the same with a ``Key``. A walk with ``Elements`` is refused: it gives all there
-is, so they would do nothing.
+not by their index. Get does the same with a ``Key``. A walk with
+``Elements`` is refused: it gives all there is, so they would do nothing.
 
 Example::
 

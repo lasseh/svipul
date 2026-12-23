@@ -307,7 +307,16 @@ None of this is done; it belongs to junos-telemetry.
    names differ.
 5. SNMP rows carry poll time, not device time as junos-telemetry's D4
    asks. With NTP on the devices this does not matter.
-6. The checks under "Check on real hardware" below.
+6. A limit on the connections of svipul's role (D22 in the ADR)::
+
+       ALTER ROLE svipul CONNECTION LIMIT 50;
+
+   svipul has up to ``Workers`` connections open when the database is
+   slow, and Postgres takes 100 in all unless it is told otherwise. Set
+   it below ``max_connections`` less what the others need. If it is lower
+   than ``Workers``, results over the limit are lost: the worker logs
+   ``send failed`` with ``too many connections for role``.
+7. The checks under "Check on real hardware" below.
 
 ``../../examples/output-junos-telemetry/default.json`` is the output
 config for production (D8 in the ADR): ``output/default.json`` here

@@ -26,7 +26,9 @@ done
 
 for f in "$tmp"/StandardMibs/* "$tmp"/iana/*; do
 	module=$(LC_ALL=C awk '/DEFINITIONS.*BEGIN/ { print $1; exit }' "$f")
-	[ -n "$module" ] || { echo "$f has no MIB module in it" >&2; exit 1; }
+	case $module in
+	'' | */*) echo "no usable module name in $f: '$module'" >&2; exit 1 ;;
+	esac
 	cp "$f" "$modules/$module"
 done
 echo "$(ls "$modules" | wc -l) modules in $modules"
