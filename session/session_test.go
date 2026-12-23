@@ -1,0 +1,298 @@
+/*
+ * svipul session tests
+ *
+ * Copyright (c) 2026 Lasse
+ * Author(s):
+ *  - Lasse
+ *
+ * This library is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public
+ * License as published by the Free Software Foundation; either
+ * version 2.1 of the License, or (at your option) any later version.
+ *
+ * This library is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public
+ * License along with this library; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA
+ * 02110-1301  USA
+ */
+
+package session
+
+import (
+	"errors"
+	"fmt"
+	"net"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/gosnmp/gosnmp"
+	"github.com/lasseh/svipul/smierte"
+)
+
+// ifEntry is the table the tests read. The columns below it need no MIB:
+// a Node that has only a Qualified name is asked for as it is.
+const ifEntry = "1.3.6.1.2.1.2.2.1"
+
+// agent is an SNMP agent on a loopback port. It has the value 1 for each of
+// oids and answers GET and GETBULK for them as RFC 3416 says.
+type agent struct {
+	oids   []string                                        // in OID order, with a leading dot
+	limit  int                                             // the most values in an answer to a GETBULK, 0 for no limit
+	answer func(req *gosnmp.SnmpPacket) *gosnmp.SnmpPacket // instead of reply, if set; nil is no answer
+
+	mu    sync.Mutex
+	asked []int // the number of OIDs in each request
+}
+
+// table gives an agent that has rows rows in each of the columns 1 to
+// columns of ifEntry.
+func table(columns, rows int) *agent {
+	a := &agent{}
+	for c := range columns {
+		for r := range rows {
+			a.oids = append(a.oids, fmt.Sprintf(".%s.%d.%d", ifEntry, c+1, r+1))
+		}
+	}
+	return a
+}
+
+// arcs is an OID as numbers, which compare in the order an agent has them.
+func arcs(oid string) []int {
+	parts := strings.Split(strings.TrimPrefix(oid, "."), ".")
+	n := make([]int, 0, len(parts))
+	for _, s := range parts {
+		i, _ := strconv.Atoi(s)
+		n = append(n, i)
+	}
+	return n
+}
+
+// reply is what a well-behaved agent answers.
+func (a *agent) reply(req *gosnmp.SnmpPacket) *gosnmp.SnmpPacket {
+	r := &gosnmp.SnmpPacket{}
+	at := make([]string, len(req.Variables))
+	for i, v := range req.Variables {
+		at[i] = v.Name
+	}
+	if req.PDUType == gosnmp.GetRequest {
+		for _, oid := range at {
+			v := gosnmp.SnmpPDU{Name: oid, Type: gosnmp.NoSuchInstance}
+			if slices.Contains(a.oids, oid) {
+				v.Type, v.Value = gosnmp.Integer, 1
+			}
+			r.Variables = append(r.Variables, v)
+		}
+		return r
+	}
+	for range req.MaxRepetitions {
+		for i := range at {
+			if a.limit > 0 && len(r.Variables) == a.limit {
+				return r
+			}
+			v := gosnmp.SnmpPDU{Name: at[i], Type: gosnmp.EndOfMibView}
+			from := arcs(at[i])
+			next := slices.IndexFunc(a.oids, func(o string) bool { return slices.Compare(arcs(o), from) > 0 })
+			if next >= 0 {
+				v = gosnmp.SnmpPDU{Name: a.oids[next], Type: gosnmp.Integer, Value: 1}
+			}
+			at[i] = v.Name
+			r.Variables = append(r.Variables, v)
+		}
+	}
+	return r
+}
+
+// session starts the agent and gives a session to it, set up as init does
+// it but for the port and a timeout the tests can wait for.
+func (a *agent) session(t *testing.T, once bool) *Session {
+	t.Helper()
+	pc, err := net.ListenPacket("udp4", "127.0.0.1:0") //nolint:noctx // loopback, closed when the test ends
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { pc.Close() })
+	if a.answer == nil {
+		a.answer = a.reply
+	}
+	go func() {
+		buf := make([]byte, 65535)
+		dec := &gosnmp.GoSNMP{Version: gosnmp.Version2c, MaxOids: gosnmp.MaxOids}
+		for {
+			n, from, err := pc.ReadFrom(buf)
+			if err != nil {
+				return
+			}
+			req, err := dec.SnmpDecodePacket(slices.Clone(buf[:n]))
+			if err != nil {
+				t.Errorf("the agent cannot read a request: %v", err)
+				continue
+			}
+			a.mu.Lock()
+			a.asked = append(a.asked, len(req.Variables))
+			a.mu.Unlock()
+			r := a.answer(req)
+			if r == nil {
+				continue
+			}
+			r.Version, r.Community, r.PDUType, r.RequestID = req.Version, req.Community, gosnmp.GetResponse, req.RequestID
+			b, err := r.MarshalMsg()
+			if err != nil {
+				t.Errorf("the agent cannot write an answer: %v", err)
+				continue
+			}
+			if _, err := pc.WriteTo(b, from); err != nil {
+				return
+			}
+		}
+	}()
+	s, err := NewSession("127.0.0.1", "public", once)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Finalize() // it goes to port 161
+	s.S.Port = uint16(pc.LocalAddr().(*net.UDPAddr).Port)
+	s.S.Timeout = 50 * time.Millisecond
+	s.S.ExponentialTimeout = false
+	if err := s.S.Connect(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Finalize)
+	return s
+}
+
+// requests gives the number of OIDs in each request so far.
+func (a *agent) requests() []int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return slices.Clone(a.asked)
+}
+
+// columns gives a node for each of these columns of ifEntry.
+func columns(cols ...int) []smierte.Node {
+	nodes := make([]smierte.Node, 0, len(cols))
+	for _, c := range cols {
+		nodes = append(nodes, smierte.Node{Qualified: fmt.Sprintf("%s.%d", ifEntry, c)})
+	}
+	return nodes
+}
+
+// collect gives a callback that counts how often each OID comes.
+func collect() (got map[string]int, cb func(gosnmp.SnmpPDU) error) {
+	got = make(map[string]int)
+	return got, func(pdu gosnmp.SnmpPDU) error {
+		got[pdu.Name]++
+		return nil
+	}
+}
+
+// wantOnce fails the test unless got is each of oids once.
+func wantOnce(t *testing.T, got map[string]int, oids []string) {
+	t.Helper()
+	for _, o := range oids {
+		if got[o] != 1 {
+			t.Errorf("%s came %d times, want once", o, got[o])
+		}
+	}
+	if len(got) != len(oids) {
+		t.Errorf("got %d values, want %d", len(got), len(oids))
+	}
+}
+
+// instances gives a node for each value the agent has.
+func (a *agent) instances() []smierte.Node {
+	nodes := make([]smierte.Node, 0, len(a.oids))
+	for _, o := range a.oids {
+		nodes = append(nodes, smierte.Node{Qualified: o[1:]})
+	}
+	return nodes
+}
+
+// A GET asks for at most 50 OIDs at a time (R8), and leaves out what the
+// agent does not have.
+func TestGet(t *testing.T) {
+	a := table(4, 30)
+	s := a.session(t, false)
+	got, cb := collect()
+	nodes := append(a.instances(), smierte.Node{Qualified: ifEntry + ".1.999"})
+	if err := s.Get(nodes, cb); err != nil {
+		t.Fatal(err)
+	}
+	wantOnce(t, got, a.oids)
+	if want := []int{50, 50, 21}; !slices.Equal(a.requests(), want) {
+		t.Errorf("OIDs per request: %v, want %v", a.requests(), want)
+	}
+}
+
+// A walk of a column gives its rows and no more, whether another column
+// follows it or it is the last thing the agent has (G14).
+func TestWalkColumn(t *testing.T) {
+	for _, col := range []int{1, 2} {
+		a := table(2, 35)
+		s := a.session(t, false)
+		got, cb := collect()
+		if err := s.BulkWalk(columns(col), cb); err != nil {
+			t.Fatal(err)
+		}
+		wantOnce(t, got, a.oids[(col-1)*35:col*35])
+	}
+}
+
+// ErrNoAnswer is for a target nothing has answered from. Once it has
+// answered, a request that is lost is an ordinary error (D15).
+func TestErrNoAnswer(t *testing.T) {
+	requests := map[string]func(*Session, func(gosnmp.SnmpPDU) error) error{
+		"get":  func(s *Session, cb func(gosnmp.SnmpPDU) error) error { return s.Get(columns(1), cb) },
+		"walk": func(s *Session, cb func(gosnmp.SnmpPDU) error) error { return s.BulkWalk(columns(1), cb) },
+	}
+	for name, request := range requests {
+		t.Run(name, func(t *testing.T) {
+			_, cb := collect()
+			a := &agent{answer: func(*gosnmp.SnmpPacket) *gosnmp.SnmpPacket { return nil }}
+			if err := request(a.session(t, false), cb); !errors.Is(err, ErrNoAnswer) {
+				t.Errorf("nothing answered: error is %v, want ErrNoAnswer", err)
+			}
+			if n := len(a.requests()); n != 2 {
+				t.Errorf("%d requests sent, want 2: one and its retry", n)
+			}
+
+			a = &agent{answer: func(*gosnmp.SnmpPacket) *gosnmp.SnmpPacket { return nil }}
+			s := a.session(t, true)
+			if err := request(s, cb); !errors.Is(err, ErrNoAnswer) {
+				t.Errorf("nothing answered: error is %v, want ErrNoAnswer", err)
+			}
+			if n := len(a.requests()); n != 1 {
+				t.Errorf("%d requests sent on a session with one try, want 1", n)
+			}
+
+			// From the first answer on it retries like any other (D10).
+			a = table(1, 1)
+			answers := 1
+			a.answer = func(req *gosnmp.SnmpPacket) *gosnmp.SnmpPacket {
+				if answers == 0 {
+					return nil
+				}
+				answers--
+				return a.reply(req)
+			}
+			s = a.session(t, true)
+			if err := s.Get(a.instances(), cb); err != nil {
+				t.Fatal(err)
+			}
+			if err := request(s, cb); err == nil || errors.Is(err, ErrNoAnswer) {
+				t.Errorf("the target went away: error is %v, want one that is not ErrNoAnswer", err)
+			}
+			if n := len(a.requests()); n != 3 {
+				t.Errorf("%d requests sent, want 3: the one answered, one more and its retry", n)
+			}
+		})
+	}
+}
