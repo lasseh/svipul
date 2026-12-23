@@ -1,23 +1,32 @@
 #!/bin/sh
+# Fetches the MIBs in mibs/modules anew: the standard ones Juniper ships
+# with Junos, and the four that IANA adds numbers to between releases of
+# Junos, from IANA. Each file gets the name of the module in it. For newer
+# ones, change the version: Juniper links them from
+# https://www.juniper.net/documentation/software/junos/
+#
+# Look through the diff before you commit it. A name that has changed
+# changes what the worker sends.
+set -eu
 
-ORIGPWD=$PWD
-TMP=$(mktemp -d)
-set -x
-set -e
-cd $TMP
-#wget ftp://ftp.cisco.com/pub/mibs/v2/v2.tar.gz
-wget https://www.juniper.net/techpubs/software/junos/junos151/juniper-mibs-15.1R3.6.tgz
-#tar xvzf v2.tar.gz  --strip-components=2
-tar xvzf juniper-mibs-15.1R3.6.tgz
-mkdir -p mibs
+junos=junos252/juniper-mibs-25.2R1.9.zip
+iana="ianaiftype-mib ianaiprouteprotocol-mib ianaaddressfamilynumbers-mib ianagmplstc-mib"
 
-#mv v2 mibs/CiscoMibs
-#mv StandardMibs JuniperMibs mibs/
-mv StandardMibs mibs/
-mkdir mibs/modules
-set +x
-echo "Copying mibs to mibs/modules/(MODULE NAME)"
-for a in mibs/StandardMibs/* ; do n=$(awk '/DEFINITION.*BEGIN/ { print $1; exit 0; }' $a); cp $a mibs/modules/$n || echo "failed: $a" ; done
-mv mibs ${ORIGPWD}/
-cd ${ORIGPWD}
-rm -rf ${TMP}
+modules=$(cd "$(dirname "$0")/../mibs/modules" && pwd)
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+curl -fsSL -o "$tmp/junos.zip" "https://www.juniper.net/documentation/software/junos/$junos"
+unzip -q "$tmp/junos.zip" 'StandardMibs/*' -d "$tmp"
+mkdir "$tmp/iana"
+for name in $iana; do
+	# Some have DOS line endings. If curl fails, the check below stops us.
+	curl -fsSL "https://www.iana.org/assignments/$name/$name" | tr -d '\r' >"$tmp/iana/$name"
+done
+
+for f in "$tmp"/StandardMibs/* "$tmp"/iana/*; do
+	module=$(LC_ALL=C awk '/DEFINITIONS.*BEGIN/ { print $1; exit }' "$f")
+	[ -n "$module" ] || { echo "$f has no MIB module in it" >&2; exit 1; }
+	cp "$f" "$modules/$module"
+done
+echo "$(ls "$modules" | wc -l) modules in $modules"

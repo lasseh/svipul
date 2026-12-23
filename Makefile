@@ -119,6 +119,7 @@ lint:
 mibs:
 	@echo ✊ Grabbing mibs
 	@tools/get_mibs.sh
+
 vet:
 	@echo 🔬 Vetting code
 	@go vet ./...
@@ -173,4 +174,4 @@ fix:
 
 FORCE:
 
-.PHONY: clean test bench help install rpm release dist upgrade tidy vulncheck fix lint build agenttest doccheck hooks
+.PHONY: mibs clean test bench help install rpm release dist upgrade tidy vulncheck fix lint build agenttest doccheck hooks
