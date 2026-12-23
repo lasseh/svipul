@@ -494,6 +494,45 @@ func TestInterfacesRenumbered(t *testing.T) {
 	}
 }
 
+// An interface can also leave its index to nobody. There is no name to
+// compare then, only one that is missing. The order is done, and the next one
+// gets a new map.
+func TestInterfaceMovedToNewIndex(t *testing.T) {
+	const order = `{"target": "vm-lol2", "mode": "GetElements", "oids": ["ifName", "ifHCInOctets"], "elements": ["^enp1s0$"]}`
+	a := &fakeAgent{vars: agentVars}
+	e := a.engine()
+	if _, err := run(t, e, order); err != nil {
+		t.Fatal(err)
+	}
+	a.vars = slices.Clone(agentVars)
+	for i, v := range a.vars {
+		if base, moved := strings.CutSuffix(v.Name, ".2"); moved {
+			a.vars[i].Name = base + ".7"
+		}
+	}
+	if _, err := run(t, e, order); err != nil {
+		t.Errorf("the order with the old index failed: %v", err)
+	}
+	m, err := run(t, e, order)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := json.Marshal(m.Data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"enp1s0": {"ifName": "enp1s0", "ifHCInOctets": 89793731}}`; !sameJSON(t, got, []byte(want)) {
+		t.Errorf("the next order gave %s, want %s", got, want)
+	}
+	// And a map that fits is kept.
+	if _, err := run(t, e, order); err != nil {
+		t.Fatal(err)
+	}
+	if a.walks != 2 {
+		t.Errorf("%d walks, want 2", a.walks)
+	}
+}
+
 // The worker has a community for orders that bring none (R12).
 func TestCommunity(t *testing.T) {
 	a := &fakeAgent{vars: agentVars}

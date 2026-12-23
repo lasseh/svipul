@@ -33,8 +33,9 @@ Fixes:
   stops when the agent does not move on. Sixteen columns took 80 requests
   and lost values where one was shorter than the others.
 - When a device gives its interfaces new indexes, an order that asks for the
-  key column finds out, and its second run gets a new map. The counters of
-  another interface came out under the old name for up to an hour (D19).
+  key column finds out, and its second run, or the next order, gets a new
+  map. The counters of another interface came out under the old name for up
+  to an hour, or those of the interface were missing (D19).
 - A map without a single row is not kept for an hour. A key given as a
   number that no MIB covers works.
 - A field in an order that we do not know is logged.

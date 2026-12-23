@@ -141,8 +141,9 @@ of a table. Without it (``sysName``) there is no such value on the device,
 and the result is empty. For GetElements it is the other way around: give
 the column (``ifHCInOctets``), and the worker adds the index.
 
-A field that is not in this list is ignored, and the worker logs its name:
-an order with ``comunity`` is run with the default community.
+A field that is not in this list is ignored, and the worker logs the name
+of the first one: an order with ``comunity`` is run with the default
+community.
 
 A device can only have one order running at a time. An order for a target
 that is busy does not wait for it. It fails, and is tried once more like
@@ -326,7 +327,7 @@ A walk gives what is below each OID in the order, also when no loaded MIB
 covers the OID. An index on a column or a scalar is ignored: ``ifName.501``
 walks all of ``ifName``.
 
-With a ``Key`` the rows are named by that column, as in GetElements, and
+With a ``Key`` the elements are named by that column, as in GetElements, and
 not by their index. Get does the same with a ``Key``. A walk with
 ``Elements`` is refused: it gives all there is, so they would do nothing.
 
@@ -514,10 +515,12 @@ again (see BuildMap and ClearMap below).
 
 A device can give its rows new indexes, after a reboot say, and the map is
 then wrong. Have the key itself among the ``oids``, as ``ifName`` in the
-example. The worker compares it with the map. If a name has moved, the order
-fails, nothing is sent, and the one retry builds a new map. Without the key
-in the order there is nothing to compare, and values can come out under the
-name of another element until the map is built again.
+example. The worker compares it with the map. If an index has got another
+name, the order fails, nothing is sent, and the one retry builds a new map.
+If an index has no name any more, what is there is sent, and the next order
+builds a new map. Without the key in the order there is nothing to compare,
+and values can come out under the name of another element until the map is
+built again.
 
 An other example, using ``hrSWInstalledTable``::
 

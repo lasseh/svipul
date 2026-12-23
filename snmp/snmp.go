@@ -33,6 +33,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -53,6 +54,7 @@ type task struct {
 	Metric skogul.Metric // New metric for each run.
 	Result ResolveM
 	got    int // values received
+	names  int // those of them that are in the key column
 }
 
 // Engine is semi-global state for SNMP, including the cache of OMaps. All
@@ -202,6 +204,11 @@ func (e *Engine) Run(o Order) (*skogul.Metric, string, error) { //nolint:gocriti
 		}
 		asked = len(nym)
 		err = sess.Get(nym, t.bwCB)
+		// An index in the map that has no name any more: the interface is
+		// gone, or has moved. This order is done, and the next one finds out.
+		if err == nil && t.names < len(idxs) && slices.ContainsFunc(m, t.OMap.IsKey) {
+			e.maps.Clear(o.Target, o.Key)
+		}
 	case Walk:
 		err = sess.BulkWalk(m, t.bwCB)
 	case Get:
@@ -230,8 +237,12 @@ func (e *Engine) Run(o Order) (*skogul.Metric, string, error) { //nolint:gocriti
 // the name and element that gave.
 func (t *task) bwCB(pdu gosnmp.SnmpPDU) error {
 	if t.OMap != nil {
-		if err := t.OMap.Check(pdu); err != nil {
+		isKey, err := t.OMap.Check(pdu)
+		if err != nil {
 			return err
+		}
+		if isKey {
+			t.names++
 		}
 	}
 	t.got++

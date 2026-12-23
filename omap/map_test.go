@@ -151,9 +151,12 @@ func TestCheck(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			err := m.Check(gosnmp.SnmpPDU{Name: tc.oid, Value: tc.value})
+			isKey, err := m.Check(gosnmp.SnmpPDU{Name: tc.oid, Value: tc.value})
 			if errors.Is(err, ErrStale) != tc.stale {
 				t.Errorf("Check = %v, want stale: %v", err, tc.stale)
+			}
+			if want := strings.HasPrefix(tc.oid, ifName+"."); isKey != want {
+				t.Errorf("Check says key column: %v, want %v", isKey, want)
 			}
 		})
 	}

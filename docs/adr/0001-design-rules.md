@@ -542,8 +542,11 @@ repository.
 - **D19.** When an order asks for the key column, the name in the answer is
   compared with the map. If it is not the same, the device has given its
   rows new indexes: the map is dropped and the order fails, so nothing is
-  sent under the wrong name and the one retry gets a new map. It costs no
-  request. An order without the key column has nothing to compare and is
+  sent under the wrong name and the one retry gets a new map. An index that
+  gives no name at all is an interface that has moved or is gone. Nothing is
+  wrong with the rest of the answer, so it is sent, and the map is dropped
+  for the next order. It costs no request, and a walk only when something
+  has changed. An order without the key column has nothing to compare and is
   sent as before.
 - **D20.** Values that reached the database wrong are changed. The NULs at
   the end of a text with a display hint go, since Postgres takes no string
@@ -552,7 +555,9 @@ repository.
 - **D21.** What we can tell is a mistake is refused. `elements` in an order
   that is not GetElements is, like an order without a mode (D7), and so is a
   key we do not know in the config file. A field we do not know in an order
-  is only logged: an issuer may be newer than the worker.
+  is only logged: an issuer may be newer than the worker. That is a line of
+  its own next to the one of R18, since it is seen before a listener has the
+  order.
 - **D22.** The database protects its other users from svipul with a
   `CONNECTION LIMIT` on svipul's role. Skogul opens one connection for each
   send, up to `Workers` of them (D16), and at 100 Postgres has none left for

@@ -180,6 +180,11 @@ func (m *OMap) index(pdu gosnmp.SnmpPDU) (string, bool) {
 	return strings.CutPrefix(pdu.Name, "."+m.Oid.WalkFrom()+".")
 }
 
+// IsKey says whether n is the key column.
+func (m *OMap) IsKey(n smierte.Node) bool { //nolint:gocritic // hugeParam: for slices.ContainsFunc
+	return n.WalkFrom() == m.Oid.WalkFrom()
+}
+
 // elementName is a value of the key column as the name of an element, and
 // whether it can be one.
 func elementName(value any) (string, bool) {
@@ -197,17 +202,18 @@ func elementName(value any) (string, bool) {
 // device.
 var ErrStale = errors.New("the map is out of date")
 
-// Check compares pdu with the map. If it is a value of the key column and
-// its index had another name when the map was built, the device has given
-// its rows new indexes, and every name in the map is in doubt.
-func (m *OMap) Check(pdu gosnmp.SnmpPDU) error {
-	idx, _ := m.index(pdu)
+// Check compares pdu with the map, and says whether it is a value of the key
+// column. If it is and its index had another name when the map was built, the
+// device has given its rows new indexes, and every name in the map is in
+// doubt.
+func (m *OMap) Check(pdu gosnmp.SnmpPDU) (isKey bool, err error) {
+	idx, isKey := m.index(pdu)
 	was, known := m.idxToName[idx]
 	is, ok := elementName(pdu.Value)
 	if !known || !ok || is == was {
-		return nil
+		return isKey, nil
 	}
-	return fmt.Errorf("%w: index %s was %q and is %q", ErrStale, idx, was, is)
+	return isKey, fmt.Errorf("%w: index %s was %q and is %q", ErrStale, idx, was, is)
 }
 
 func (m *OMap) walkCB(pdu gosnmp.SnmpPDU) error {
