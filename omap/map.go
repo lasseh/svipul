@@ -28,6 +28,7 @@ package omap
 import (
 	"fmt"
 	"regexp"
+	"strings"
 	"sync"
 	"time"
 
@@ -86,7 +87,8 @@ type Cache struct {
 }
 
 // Get returns the map for target and key. It builds the map through w if
-// there is none, or if the one it has is older than MaxMapAge.
+// there is none, or if the one it has is older than MaxMapAge. A map with
+// nothing in it is not kept.
 func (c *Cache) Get(target, key string, w Walker) (*OMap, error) {
 	c.mu.Lock()
 	m := c.maps[target][key]
@@ -104,6 +106,12 @@ func (c *Cache) Get(target, key string, w Walker) (*OMap, error) {
 	m, err := BuildOMap(w, key)
 	if err != nil {
 		return nil, fmt.Errorf("failed to build map on %s: %w", key, err)
+	}
+	// The device may have answered while it was starting. Kept, the empty
+	// map would match nothing until it aged out. For a device that has no
+	// such rows this costs one short walk per order.
+	if len(m.idxToName) == 0 {
+		return m, nil
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -156,9 +164,6 @@ func BuildOMap(w Walker, oid string) (*OMap, error) {
 	if err != nil {
 		return nil, fmt.Errorf("lookup of oid %s failed: %w", oid, err)
 	}
-	if m.Oid.Numeric == "" {
-		return nil, fmt.Errorf("what happened with mib.Lookup? m.Oid: %#v", m.Oid)
-	}
 	err = w.BulkWalk([]smierte.Node{m.Oid}, m.walkCB)
 	since := time.Since(m.Timestamp).Round(time.Millisecond * 100)
 	if err == nil {
@@ -167,18 +172,25 @@ func BuildOMap(w Walker, oid string) (*OMap, error) {
 	return m, err
 }
 
+// index is what follows the key column in the OID of pdu, and whether pdu
+// is in that column at all. It does not go by the MIBs: a key they do not
+// cover works the same.
+func (m *OMap) index(pdu gosnmp.SnmpPDU) (string, bool) {
+	return strings.CutPrefix(pdu.Name, "."+m.Oid.WalkFrom()+".")
+}
+
 func (m *OMap) walkCB(pdu gosnmp.SnmpPDU) error {
-	n, err := smierte.Lookup(pdu.Name)
-	if err != nil {
-		return fmt.Errorf("lookup of %s failed: %w", pdu.Name, err)
+	idx, ok := m.index(pdu)
+	if !ok {
+		return fmt.Errorf("%s is not in the key column %s", pdu.Name, m.Oid.Key)
 	}
-	idx := n.Index()
 	var ifN string
 	switch v := pdu.Value.(type) {
 	case string:
 		ifN = v
 	case []byte:
-		ifN = string(v)
+		// The NUL that ends a C string is not part of the name.
+		ifN = strings.TrimRight(string(v), "\x00")
 	default:
 		return fmt.Errorf("key column %s has a non-string value at %s: %T", m.Oid.Key, pdu.Name, pdu.Value)
 	}

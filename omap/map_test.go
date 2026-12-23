@@ -70,7 +70,7 @@ func (f *fakeWalker) BulkWalk(nodes []smierte.Node, cb func(pdu gosnmp.SnmpPDU) 
 		return f.err
 	}
 	for i, name := range f.names {
-		pdu := gosnmp.SnmpPDU{Name: fmt.Sprintf(".%s.%d", nodes[0].Numeric, i+1), Value: []byte(name)}
+		pdu := gosnmp.SnmpPDU{Name: fmt.Sprintf(".%s.%d", nodes[0].WalkFrom(), i+1), Value: []byte(name)}
 		if err := cb(pdu); err != nil {
 			return err
 		}
@@ -80,6 +80,10 @@ func (f *fakeWalker) BulkWalk(nodes []smierte.Node, cb func(pdu gosnmp.SnmpPDU) 
 
 func TestWalkCB(t *testing.T) {
 	const ifName = "1.3.6.1.2.1.31.1.1.1.1"
+	key, err := smierte.Lookup("ifName")
+	if err != nil {
+		t.Fatal(err)
+	}
 	tests := []struct {
 		name    string
 		value   any
@@ -88,6 +92,7 @@ func TestWalkCB(t *testing.T) {
 	}{
 		{"string", ge1, ge1, false},
 		{"octet string", []byte(ge1), ge1, false},
+		{"octet string with a trailing NUL", []byte(ge1 + "\x00"), ge1, false},
 		{"integer column", 5, "", true},
 	}
 	for _, tc := range tests {
@@ -95,7 +100,7 @@ func TestWalkCB(t *testing.T) {
 			m := &OMap{
 				idxToName: make(map[string]string),
 				nameToIdx: make(map[string]string),
-				Oid:       smierte.Node{Key: "ifName", Numeric: ifName},
+				Oid:       key,
 			}
 			err := m.walkCB(gosnmp.SnmpPDU{Name: "." + ifName + ".501", Value: tc.value})
 			if (err != nil) != tc.wantErr {
@@ -105,6 +110,23 @@ func TestWalkCB(t *testing.T) {
 				t.Errorf("Name(501) = %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+// A key that no MIB covers works like one that is known: its index is what
+// follows the key, not what follows the nearest parent that has a name.
+func TestBuildOMapWithoutAMIB(t *testing.T) {
+	const jnxOperatingDescr = ".1.3.6.1.4.1.2636.3.1.13.1.5"
+	m, err := BuildOMap(&fakeWalker{names: []string{"midplane", "PEM 0"}}, jnxOperatingDescr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := m.Indexes([]string{"^PEM"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"2"}; !slices.Equal(got, want) {
+		t.Errorf("Indexes = %q, want %q", got, want)
 	}
 }
 
@@ -171,6 +193,24 @@ func TestCacheGet(t *testing.T) {
 	}
 	if n := w.walks.Load(); n != 2 {
 		t.Errorf("walks after the map aged out = %d, want 2", n)
+	}
+}
+
+// A map without a row is not kept. The device may have been asked while it
+// was starting, and would match nothing until the map aged out.
+func TestCacheGetEmptyMap(t *testing.T) {
+	w := &fakeWalker{}
+	var c Cache
+	if _, err := c.Get("sw1", "ifName", w); err != nil {
+		t.Fatal(err)
+	}
+	w.names = []string{ge0}
+	m, err := c.Get("sw1", "ifName", w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := m.Name("1"); got != ge0 {
+		t.Errorf("Name(1) = %q, want %q: the empty map was kept", got, ge0)
 	}
 }
 
