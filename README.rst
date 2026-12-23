@@ -33,9 +33,11 @@ Testing
 Install go, make and RabbitMQ. The ``go`` line in ``go.mod`` is the oldest
 Go that builds this; Go 1.21 or newer downloads that version on its own.
 
-Run ``make`` (or ``make install``).
+Run ``make``.
 
-Start rabbitmq, and ``./svipul-snmp``.
+Start rabbitmq, and ``./svipul-snmp -f docs/examples/testing.toml``.
+
+``docs/API.rst`` describes the orders and what comes back.
 
 Test stuff with ``./svipul-addjob -f docs/examples/testing.toml
 docs/examples/orders/...`` (or make your own order). It takes the broker
@@ -57,8 +59,18 @@ tree, for hosts without rpm, both for x86_64. Both put the MIBs in
 ``/usr/share/svipul/mibs``, the configs in ``/etc/svipul`` and the unit
 ``svipul-snmp.service`` in ``/usr/lib/systemd/system``. The unit runs as
 user ``svipul``. The RPM creates it and makes ``/etc/svipul/snmp.toml``,
-which holds the broker's password, ``0640 root:svipul``. A tarball
-install does both itself.
+which holds the broker's password, ``0640 root:svipul``. After a tarball
+or ``make install`` you do both yourself, as root, before you start the
+unit::
+
+        useradd -r -U -d /var/lib/svipul -s /usr/sbin/nologin svipul
+        chgrp svipul /etc/svipul/snmp.toml
+        systemctl daemon-reload
+
+A tarball replaces what is in ``/etc/svipul`` with the examples, so leave
+that out when you upgrade: ``tar -C / --exclude=./etc -xzf svipul-....tar.gz``.
+``make install`` leaves configs that are there alone. It installs under
+``/usr/local`` unless you set ``PREFIX``.
 
 To make one:
 
@@ -84,7 +96,8 @@ The worker currently has the following basic features:
 - A single worker will only ever perform a single request for a given
   target at a time: If multiple orders to poll a target is received at the
   same time, only one will be carried out on a worker. In the future, this
-  exclusivity will be extended to include all workers.
+  exclusivity will be extended to include all workers. Until then, run one
+  worker per queue, and set ``Workers`` for more orders at a time.
 - Fetch data using GET or BULK WALK
 - Parse MIB files (using gomib). Standard mibs are bundled. Others can be
   configured.
@@ -94,7 +107,7 @@ The worker currently has the following basic features:
   with precise GET, even using regular expressions to match the elements in
   the table, e.g.: fetch ifHCInOctets/ifHCOutOctets for interfaces matching
   ge-.* and et-.*.
-- Stateless, horizontally scaled
+- Stateless, so it can scale horizontally once the lock is shared
 
 Stability and performance
 -------------------------
@@ -124,8 +137,8 @@ device.
 Each poller then uses Skogul to report back. This initial implementation
 has Skogul embeded, thus an external one is not strictly speaking needed.
 
-Results are streamed to a pub/sub-style exchange on RabbitMQ, and multiple
-listeners can wait for it.
+Where the results go is up to the Skogul config. In the drawing that is an
+exchange on RabbitMQ, where multiple listeners can wait for them.
 
 Each component is meant to be largely independent, and the design is meant
 as a reference design where one need not implement all of it for it to be

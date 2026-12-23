@@ -29,8 +29,8 @@ regular calls to log without having to worry about future-proofing it.
 
 Add wrappers on demand.
 
-The one concession it has is that it adds Debug/Debugf which evaluates if
-we've turned on debugging. This makes calls to svipul.Debug() very fast
+The one concession it has is that it adds Debugf which evaluates if we've
+turned on debugging. This makes calls to svipul.Debugf() very fast
 when it's disabled. This makes it unproblematic to add debug-logging in
 high-traffic code that would otherwise risk slowing down regular
 non-debugging code.
@@ -40,6 +40,9 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"strconv"
+	"strings"
+	"unicode"
 )
 
 // Init sets the log format: time only, or time, file and line when
@@ -54,56 +57,39 @@ func Init() {
 
 }
 
-// Log writes a message, formatted like fmt.Sprint.
-func Log(v ...any) {
-	log.Output(2, fmt.Sprint(v...))
-}
-
 // Logf writes a message, formatted like fmt.Sprintf.
 func Logf(format string, v ...any) {
-	log.Output(2, fmt.Sprintf(format, v...))
+	log.Output(2, line(format, v...))
 }
 
-// Logln writes a message, formatted like fmt.Sprintln.
-func Logln(v ...any) {
-	log.Output(2, fmt.Sprintln(v...))
-}
-
-// Fatal is Log followed by exit status 1.
-func Fatal(v ...any) {
-	log.Output(2, fmt.Sprint(v...))
-	os.Exit(1)
+// line formats a message, and writes a control character the way Go does in
+// a string: a newline is \n. What issuers and devices send ends up in the
+// log, and with a newline in it that could pass for a line of its own.
+func line(format string, v ...any) string {
+	s := fmt.Sprintf(format, v...)
+	if !strings.ContainsFunc(s, unicode.IsControl) {
+		return s
+	}
+	var b strings.Builder
+	for _, r := range s {
+		if unicode.IsControl(r) {
+			b.WriteString(strings.Trim(strconv.QuoteRune(r), "'"))
+		} else {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
 }
 
 // Fatalf is Logf followed by exit status 1.
 func Fatalf(format string, v ...any) {
-	log.Output(2, fmt.Sprintf(format, v...))
+	log.Output(2, line(format, v...))
 	os.Exit(1)
-}
-
-// Fatalln is Logln followed by exit status 1.
-func Fatalln(v ...any) {
-	log.Output(2, fmt.Sprintln(v...))
-	os.Exit(1)
-}
-
-// Debug is Log, but only when Config.Debug is set.
-func Debug(v ...any) {
-	if Config.Debug {
-		log.Output(2, fmt.Sprint(v...))
-	}
 }
 
 // Debugf is Logf, but only when Config.Debug is set.
 func Debugf(format string, v ...any) {
 	if Config.Debug {
-		log.Output(2, fmt.Sprintf(format, v...))
-	}
-}
-
-// Debugln is Logln, but only when Config.Debug is set.
-func Debugln(v ...any) {
-	if Config.Debug {
-		log.Output(2, fmt.Sprintln(v...))
+		log.Output(2, line(format, v...))
 	}
 }

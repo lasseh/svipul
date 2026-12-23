@@ -35,7 +35,7 @@ import (
 )
 
 var sleeptime = flag.Duration("sleep", -time.Second, "sleep between iterations, negative value means only one execution")
-var delay = flag.Duration("delay", -time.Second, "delay between individual orders, negative value means only one execution")
+var delay = flag.Duration("delay", -time.Second, "delay between individual orders, 0 or less means none")
 var expire = flag.Duration("ttl", 30*time.Second, "expiry time. Minimum: 1ms")
 
 func main() {

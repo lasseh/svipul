@@ -26,12 +26,14 @@ package snmp_test
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"log"
 	"net/netip"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -39,6 +41,7 @@ import (
 	"github.com/lasseh/svipul"
 	"github.com/telenornms/skogul"
 
+	"github.com/lasseh/svipul/omap"
 	"github.com/lasseh/svipul/smierte"
 	"github.com/lasseh/svipul/snmp"
 )
@@ -153,6 +156,16 @@ var agentVars = []gosnmp.SnmpPDU{
 	{Name: ".1.3.6.1.2.1.25.6.3.1.5.32", Value: []byte{0x07, 0xe7, 8, 7, 15, 30, 56, 0, '+', 2, 0}}, // hrSWInstalledDate
 }
 
+// captureLog gives what is logged from here to the end of the test.
+func captureLog(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	var logged bytes.Buffer
+	was := log.Writer()
+	log.SetOutput(&logged)
+	t.Cleanup(func() { log.SetOutput(was) })
+	return &logged
+}
+
 // run carries out an order given the way it comes off the queue.
 func run(t *testing.T, e *snmp.Engine, order string) (*skogul.Metric, error) {
 	t.Helper()
@@ -160,7 +173,8 @@ func run(t *testing.T, e *snmp.Engine, order string) (*skogul.Metric, error) {
 	if err := json.Unmarshal([]byte(order), &o); err != nil {
 		t.Fatalf("order does not parse: %v", err)
 	}
-	return e.Run(o)
+	m, _, err := e.Run(o)
+	return m, err
 }
 
 // sameJSON reports whether a and b are the same JSON value.
@@ -321,11 +335,7 @@ func TestRunFails(t *testing.T) {
 // the names are not there. A failed order is requeued, and that asks the
 // device again for nothing (G5).
 func TestElementsMatchNothing(t *testing.T) {
-	var logged bytes.Buffer
-	was := log.Writer()
-	log.SetOutput(&logged)
-	t.Cleanup(func() { log.SetOutput(was) })
-
+	logged := captureLog(t)
 	gets := 0
 	a := &fakeAgent{vars: agentVars, inGet: func() { gets++ }}
 	m, err := run(t, a.engine(),
@@ -349,7 +359,7 @@ func TestElementsMatchNothing(t *testing.T) {
 func TestRunRefusesNoMode(t *testing.T) {
 	a := &fakeAgent{vars: agentVars}
 	e := a.engine()
-	m, err := e.Run(snmp.Order{Target: "vm-lol1", Oids: []string{"sysName.0"}})
+	m, _, err := e.Run(snmp.Order{Target: "vm-lol1", Oids: []string{"sysName.0"}})
 	if err == nil || !strings.Contains(err.Error(), `"vm-lol1" has no mode`) {
 		t.Errorf("error is %v, want one that names the target and the missing mode", err)
 	}
@@ -393,6 +403,133 @@ func TestMapOrders(t *testing.T) {
 	// ClearMap has nothing to ask the target.
 	if a.sessions != len(steps)-1 {
 		t.Errorf("%d sessions opened, want %d", a.sessions, len(steps)-1)
+	}
+}
+
+// What the target does not have is not in the result, and the note is what
+// tells: an old switch has no ifHC counters, and the order is OK.
+func TestRunNotesWhatIsMissing(t *testing.T) {
+	tests := []struct {
+		name string
+		o    snmp.Order
+		want string
+	}{
+		{"nothing", snmp.Order{Mode: snmp.Get, Oids: []string{"sysDescr.0"}}, ""},
+		{"one of two", snmp.Order{Mode: snmp.Get, Oids: []string{"sysName.0", "sysLocation.0"}}, "1 of 2 values missing"},
+		{"the name of a scalar without .0", snmp.Order{Mode: snmp.Get, Oids: []string{"sysName"}}, "1 of 1 values missing"},
+		{
+			"a column for two elements",
+			snmp.Order{Mode: snmp.GetElements, Oids: []string{"ifType", "ifHCOutOctets"}, Elements: []string{"."}},
+			"2 of 4 values missing",
+		},
+		{"a walk asks for no number of values", snmp.Order{Mode: snmp.Walk, Oids: []string{"ifTable", "ifMtu"}}, ""},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.o.Target = "vm-lol2"
+			_, note, err := (&fakeAgent{vars: agentVars}).engine().Run(tc.o)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if note != tc.want {
+				t.Errorf("note is %q, want %q", note, tc.want)
+			}
+		})
+	}
+}
+
+// swapped is what the agent has once lo and enp1s0 have traded indexes.
+func swapped() []gosnmp.SnmpPDU {
+	vars := slices.Clone(agentVars)
+	for i, v := range vars {
+		switch v.Name {
+		case ".1.3.6.1.2.1.31.1.1.1.1.1":
+			vars[i].Value = []byte("enp1s0")
+		case ".1.3.6.1.2.1.31.1.1.1.1.2":
+			vars[i].Value = []byte("lo")
+		}
+	}
+	return vars
+}
+
+// A device that numbers its interfaces anew gives another interface's
+// counters under the old index. An order that asks for the key column shows
+// that: it fails, so nothing is sent under the wrong name, and the map is
+// dropped, so its second run gets it right (D19).
+func TestInterfacesRenumbered(t *testing.T) {
+	const order = `{"target": "vm-lol2", "mode": "GetElements", "oids": ["ifName", "ifHCInOctets"], "elements": ["^enp1s0$"]%s}`
+	for name, tc := range map[string]struct{ result, want string }{
+		"by name": {"", `{"enp1s0": {"ifName": "enp1s0", "ifHCInOctets": 2990}}`},
+		"by OID":  {`, "result": "OID"`, `{".1.3.6.1.2.1.31.1.1.1.1.1": "enp1s0", ".1.3.6.1.2.1.31.1.1.1.6.1": 2990}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a := &fakeAgent{vars: agentVars}
+			e := a.engine()
+			if _, err := run(t, e, fmt.Sprintf(order, tc.result)); err != nil {
+				t.Fatal(err)
+			}
+			a.vars = swapped()
+			m, err := run(t, e, fmt.Sprintf(order, tc.result))
+			if !errors.Is(err, omap.ErrStale) || !strings.Contains(err.Error(), `index 2 was "enp1s0" and is "lo"`) {
+				t.Errorf("error is %v, want one that says which name moved", err)
+			}
+			if m != nil {
+				t.Errorf("got a result with the wrong interface in it: %v", m.Data)
+			}
+			m, err = run(t, e, fmt.Sprintf(order, tc.result))
+			if err != nil {
+				t.Fatalf("the second run failed: %v", err)
+			}
+			got, err := json.Marshal(m.Data)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !sameJSON(t, got, []byte(tc.want)) {
+				t.Errorf("the second run gave %s, want %s", got, tc.want)
+			}
+			if a.walks != 2 {
+				t.Errorf("%d walks, want 2: one for each map", a.walks)
+			}
+		})
+	}
+}
+
+// An interface can also leave its index to nobody. There is no name to
+// compare then, only one that is missing. The order is done, and the next one
+// gets a new map.
+func TestInterfaceMovedToNewIndex(t *testing.T) {
+	const order = `{"target": "vm-lol2", "mode": "GetElements", "oids": ["ifName", "ifHCInOctets"], "elements": ["^enp1s0$"]}`
+	a := &fakeAgent{vars: agentVars}
+	e := a.engine()
+	if _, err := run(t, e, order); err != nil {
+		t.Fatal(err)
+	}
+	a.vars = slices.Clone(agentVars)
+	for i, v := range a.vars {
+		if base, moved := strings.CutSuffix(v.Name, ".2"); moved {
+			a.vars[i].Name = base + ".7"
+		}
+	}
+	if _, err := run(t, e, order); err != nil {
+		t.Errorf("the order with the old index failed: %v", err)
+	}
+	m, err := run(t, e, order)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := json.Marshal(m.Data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"enp1s0": {"ifName": "enp1s0", "ifHCInOctets": 89793731}}`; !sameJSON(t, got, []byte(want)) {
+		t.Errorf("the next order gave %s, want %s", got, want)
+	}
+	// And a map that fits is kept.
+	if _, err := run(t, e, order); err != nil {
+		t.Fatal(err)
+	}
+	if a.walks != 2 {
+		t.Errorf("%d walks, want 2", a.walks)
 	}
 }
 
@@ -453,9 +590,13 @@ func TestExampleOrders(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			logged := captureLog(t)
 			var o snmp.Order
 			if err := json.Unmarshal(b, &o); err != nil {
 				t.Errorf("unmarshal: %v", err)
+			}
+			if logged.Len() > 0 {
+				t.Errorf("reading it logged %q", logged)
 			}
 		})
 	}
@@ -468,6 +609,37 @@ func TestOrderRejectsNoMode(t *testing.T) {
 	err := json.Unmarshal([]byte(`{"target": "vm-lol1", "oids": ["sysName.0"]}`), &o)
 	if err == nil || !strings.Contains(err.Error(), `"vm-lol1" has no mode`) {
 		t.Errorf("error is %v, want one that names the target and the missing mode", err)
+	}
+}
+
+// Elements filter nothing but a GetElements order. A walk with elements gave
+// the whole table (D21).
+func TestOrderRejectsElementsWithoutAUse(t *testing.T) {
+	for _, mode := range []string{"Walk", "Get", "BuildMap", "ClearMap"} {
+		var o snmp.Order
+		err := json.Unmarshal([]byte(`{"target": "vm-lol1", "mode": "`+mode+`", "oids": ["ifTable"], "elements": ["^ge-"]}`), &o)
+		if err == nil || !strings.Contains(err.Error(), `"vm-lol1" has elements`) {
+			t.Errorf("%s: error is %v, want one that names the target and the elements", mode, err)
+		}
+	}
+	_, _, err := (&fakeAgent{}).engine().Run(snmp.Order{Target: "vm-lol1", Mode: snmp.Walk, Elements: []string{"."}})
+	if err == nil || !strings.Contains(err.Error(), "has elements") {
+		t.Errorf("error is %v from Run, want one about the elements", err)
+	}
+}
+
+// An order with a field we do not know runs, and the log names the field.
+func TestOrderLogsUnknownField(t *testing.T) {
+	logged := captureLog(t)
+	var o snmp.Order
+	if err := json.Unmarshal([]byte(`{"target": "vm-lol1", "mode": "Get", "oids": ["sysName.0"], "comunity": "x"}`), &o); err != nil {
+		t.Fatal(err)
+	}
+	if o.Mode != snmp.Get || len(o.Oids) != 1 {
+		t.Errorf("the rest of the order was not read: %+v", o)
+	}
+	if got := logged.String(); !strings.Contains(got, `"vm-lol1"`) || !strings.Contains(got, `"comunity"`) {
+		t.Errorf("log is %q, want the target and the field", got)
 	}
 }
 

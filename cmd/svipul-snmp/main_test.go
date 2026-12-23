@@ -103,7 +103,7 @@ func TestRunAcksWhenSendFails(t *testing.T) {
 	c := Collector{Skogul: out}
 	c.SNMP.Connect = func(_, _ string, _ bool) (snmp.Session, error) { return device{}, nil }
 	c.SNMP.Resolve = func(string) ([]netip.Addr, error) { return nil, nil }
-	err = c.Run(sysNameOrder(t))
+	_, err = c.Run(sysNameOrder(t))
 	if err != nil {
 		t.Errorf("Run failed the order: %v", err)
 	}
@@ -128,13 +128,13 @@ func TestRunDoesNotRequeueWithoutAnAnswer(t *testing.T) {
 	c.SNMP.Resolve = func(string) ([]netip.Addr, error) { return nil, nil }
 
 	c.SNMP.Connect = func(_, _ string, _ bool) (snmp.Session, error) { return silent{}, nil }
-	err := c.Run(order)
+	_, err := c.Run(order)
 	if !errors.Is(err, queue.ErrNoRequeue) || !strings.Contains(err.Error(), "no answer") {
 		t.Errorf("error is %v, want one that is not requeued and says nothing answered", err)
 	}
 
 	c.SNMP.Connect = func(_, _ string, _ bool) (snmp.Session, error) { return nil, errors.New("no such host") }
-	err = c.Run(order)
+	_, err = c.Run(order)
 	if err == nil || errors.Is(err, queue.ErrNoRequeue) {
 		t.Errorf("error is %v, want one that is requeued", err)
 	}
@@ -198,7 +198,10 @@ func TestRunDoesNotWaitForAStuckOutput(t *testing.T) {
 	run := func() {
 		t.Helper()
 		done := make(chan error)
-		go func() { done <- c.Run(order) }()
+		go func() {
+			_, err := c.Run(order)
+			done <- err
+		}()
 		select {
 		case err := <-done:
 			if err != nil {

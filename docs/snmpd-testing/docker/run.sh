@@ -48,6 +48,17 @@ for order in ../../examples/orders/vm/*.json; do
 	seen_out=$(wc -l <"$out/all.out")
 	seen_log=$(wc -l <"$out/all.log")
 	grep -E ' (OK|FAIL) ' "$out/$name.log" | sed "s/^/$name: /"
+	if grep -q ' FAIL ' "$out/$name.log" || ! grep -q ' OK ' "$out/$name.log"; then
+		echo "$name: want an OK line and no FAIL line, see $out/$name.log" >&2
+		exit 1
+	fi
+	# These have no result: two are about the map only, one asks for a
+	# process that is not there, one matches nothing.
+	case $name in build-cache | clear-cache | simple-hrSWRunPerMem | software-installed) continue ;; esac
+	if ! [ -s "$out/$name.out" ]; then
+		echo "$name: OK, but the worker sent no result" >&2
+		exit 1
+	fi
 done
 
 # A walk of an OID we have no MIB for stays below that OID. The agent has
@@ -63,8 +74,8 @@ fi
 # result is empty and Skogul refuses to send it. The device answered, so
 # the order is OK all the same, and the log says what was not sent.
 log=$out/simple-hrSWRunPerMem.log
-if grep ' FAIL ' "$log" || ! grep 'send failed' "$log" | sed 's/^/simple-hrSWRunPerMem: /' | grep .; then
-	echo "simple-hrSWRunPerMem: want no FAIL line and a 'send failed' line" >&2
+if ! grep 'send failed' "$log" | sed 's/^/simple-hrSWRunPerMem: /' | grep .; then
+	echo "simple-hrSWRunPerMem: want a 'send failed' line" >&2
 	exit 1
 fi
 
@@ -72,8 +83,8 @@ fi
 # Alpine. Nothing is wrong with the agent, so the order is OK, and the log
 # says that nothing matched.
 log=$out/software-installed.log
-if grep ' FAIL ' "$log" || ! grep 'no element matches' "$log" | sed 's/^/software-installed: /' | grep .; then
-	echo "software-installed: want no FAIL line and a 'no element matches' line" >&2
+if ! grep 'no element matches' "$log" | sed 's/^/software-installed: /' | grep .; then
+	echo "software-installed: want a 'no element matches' line" >&2
 	exit 1
 fi
 

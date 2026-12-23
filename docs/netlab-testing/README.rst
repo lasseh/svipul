@@ -731,6 +731,8 @@ L11 The same orders on gosmi and gomib (G16, D17). Pass
 	the objects above (``netsnmp.sh``). Seen with both builds, so not
 	changed here: an order with ``"result": "OID"`` sends an OCTET STRING
 	as base64, ``bWlkcGxhbmU=`` for a jnxOperatingDescr of ``midplane``.
+	(Later: the missing MIB did that, not the ``OID``. Such a value is
+	text or hex since D20.)
 
 L12 T9 with gomib. Pass
 	The gomib worker with the default modules plus JUNIPER-SMI and

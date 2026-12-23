@@ -24,6 +24,7 @@
 package svipul
 
 import (
+	"errors"
 	"fmt"
 	"time"
 
@@ -48,8 +49,9 @@ var Config = conf{
 	DefaultCommunity: "public",
 	Workers:          10,
 	Debug:            false,
-	// The checkout's copy, then where `make install PREFIX=/usr` puts it.
-	MibPaths:     []string{"mibs/modules", "/usr/share/svipul/mibs"},
+	// The checkout's copy, then where the packages and a plain `make
+	// install` put it.
+	MibPaths:     []string{"mibs/modules", "/usr/share/svipul/mibs", "/usr/local/share/svipul/mibs"},
 	MaxMapAge:    time.Second * 3600,
 	IPv6First:    true,
 	Broker:       "amqp://guest:guest@localhost:5672/",
@@ -155,16 +157,30 @@ var Config = conf{
 }
 
 // ParseConfig reads the TOML file f into Config. Keys the file leaves out
-// keep their defaults.
+// keep their defaults. A key we do not know is an error: it is most likely
+// a known one spelled wrong, and the default would be used without a word.
 func ParseConfig(f string) error {
 
-	_, err := toml.DecodeFile(f, &Config)
+	md, err := toml.DecodeFile(f, &Config)
+	// The parser quotes what it did not understand. That can be a community
+	// without quotes around it, and this goes in the log.
+	if bad, ok := errors.AsType[toml.ParseError](err); ok {
+		return fmt.Errorf("configuration file does not parse: line %d, last key %q (text needs quotes)", bad.Position.Line, bad.LastKey)
+	}
 	if err != nil {
 		return fmt.Errorf("failed to read configuration file: %w", err)
+	}
+	if unknown := md.Undecoded(); len(unknown) > 0 {
+		return fmt.Errorf("config has unknown keys: %v", unknown)
 	}
 	// With no workers, orders are taken off the queue and never run.
 	if Config.Workers < 1 {
 		return fmt.Errorf("config sets Workers to %d, need at least 1", Config.Workers)
+	}
+	// A number without a unit is nanoseconds, and every order would then
+	// build its map anew.
+	if Config.MaxMapAge < time.Second {
+		return fmt.Errorf(`config sets MaxMapAge to %v, need at least 1s (write it with a unit: "1h")`, Config.MaxMapAge)
 	}
 	return nil
 }

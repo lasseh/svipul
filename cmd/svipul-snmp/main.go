@@ -30,7 +30,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"net/url"
 	"runtime/debug"
 	"sync/atomic"
 	"time"
@@ -69,28 +68,28 @@ func (e *Collector) Init(sc string) error {
 	}
 	err = smierte.Init(svipul.Config.MibModules, svipul.Config.MibPaths)
 	if err != nil {
-		svipul.Fatalf("failed to load mibs: %s", err)
+		return fmt.Errorf("failed to load mibs: %w", err)
 	}
 	return nil
 }
 
 // Run carries out an order and sends the result, if the order has one, to
 // the svipul handler. A result that cannot be sent is logged and lost: it
-// does not fail the order.
-func (e *Collector) Run(o *snmp.Order) error {
-	m, err := e.SNMP.Run(*o)
+// does not fail the order. The note is for the order's line in the log.
+func (e *Collector) Run(o *snmp.Order) (note string, err error) {
+	m, note, err := e.SNMP.Run(*o)
 	if errors.Is(err, session.ErrNoAnswer) {
 		// A second run would hold a listener as long as this one did, and
 		// orders for targets that do answer wait behind it (D15).
-		return queue.NoRequeue(err)
+		return "", queue.NoRequeue(err)
 	}
 	if err != nil || m == nil {
-		return err
+		return note, err
 	}
 	c := skogul.Container{}
 	c.Metrics = append(c.Metrics, m)
 	e.send(o.Target, &c)
-	return nil
+	return note, nil
 }
 
 // send hands a result to the output and waits for it, but not past
@@ -146,10 +145,10 @@ func main() {
 	if err != nil {
 		svipul.Fatalf("Couldn't initialize collector: %s", err)
 	}
-	amURL, err := url.Parse(svipul.Config.Broker)
+	broker, err := queue.Address(svipul.Config.Broker)
 	if err != nil {
-		svipul.Fatalf("Can't parse broker url: %s", err)
+		svipul.Fatalf("Couldn't parse config: %s", err)
 	}
-	svipul.Debugf("Connecting to broker: %v", amURL.Redacted())
+	svipul.Debugf("Connecting to broker: %s", broker)
 	queue.Serve(svipul.Config.Broker, svipul.Config.Workers, e.Run)
 }

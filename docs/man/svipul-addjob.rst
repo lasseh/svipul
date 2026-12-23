@@ -22,7 +22,9 @@ DESCRIPTION
 ===========
 
 Svipul is a toolset for collecting data from network devices. svipul-addjob
-is a small utility for adding jobs to the rabbitMQ queue.
+is a small utility for adding jobs to the rabbitMQ queue. API.rst, among
+the documentation that is installed with it, describes what goes in an
+order-file.
 
 It is in heavy development. Expect significant changes.
 
@@ -39,13 +41,21 @@ OPTIONS
         holds the broker's password, so run svipul-addjob as one of those.
 
 -delay duration
-  	delay between individual orders, negative value means only one execution (default -1s)
+  	delay between individual orders, 0 or less means none (default -1s)
 
 -sleep duration
   	sleep between iterations, negative value means only one execution (default -1s)
 
 -ttl duration
   	expiry time. Minimum: 1ms (default 30s)
+
+EXIT STATUS
+===========
+
+0 when the broker has put every order on the queue. 1 when it refused one,
+had no queue for it or did not answer within 5 seconds, also with
+``-sleep``. The orders after that one are not posted. Whether a worker
+takes an order, and how it goes, is only in the worker's log.
 
 SEE ALSO
 ========

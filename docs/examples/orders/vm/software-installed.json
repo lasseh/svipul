@@ -2,7 +2,6 @@
 	"target": "vm-lol2",
 	"mode": "GetElements",
 	"oids": [ "hrSWInstalledIndex", "hrSWInstalledName", "hrSWInstalledID","hrSWInstalledType", "hrSWInstalledDate" ],
-	"ooids": [ "hrSWInstalledName", "hrSWInstalledDate" ],
 	"key": "hrSWInstalledName",
 	"elements": [".*chrom.*"]
 }

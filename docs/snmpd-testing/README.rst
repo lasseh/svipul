@@ -43,7 +43,8 @@ every order in ``docs/examples/orders/vm`` and prints an OK or FAIL line
 for each run. What the worker wrote ends up in ``agenttest/out``:
 ``<order>.out`` is the Skogul output and ``<order>.log`` is the log.
 
-No order ends as FAIL against this agent.
+No order ends as FAIL against this agent, and every order that has a
+result gives one. The run stops at the first order that does not.
 
 ``software-installed`` looks for a package in a table that is empty on
 Alpine. Nothing is wrong with the agent, so the order is OK, and the log

@@ -13,6 +13,10 @@ else that declares it has to declare it the same way, or RabbitMQ refuses
 the declaration. Only the queue is durable. Orders are not persistent: they
 are gone if the broker restarts, and they expire after their TTL.
 
+The broker does not tell you when it refuses an order, unless you ask. Turn
+on publisher confirms and set ``mandatory``, as ``svipul-addjob`` does, to
+hear of a user without write access and of a queue that is not there.
+
 A worker that loses the broker, or cannot reach it at start, tries again
 every 5 seconds until it is back. Orders it was running when the broker
 went away are redelivered if the broker still has them. Such an order runs
@@ -82,6 +86,15 @@ between 1 and 10 seconds later, with the one exception below. There is no
 guarantee that the request will succeed after this. Future version may provide better error reporting, but
 current version do not.
 
+Values the device does not have are left out of the result, and the order is
+not a failed one. The worker's log says how many: ``OK 40ms (2 of 34 values
+missing)``.
+
+Set the ``timestamp`` property of the AMQP message to the time you post the
+order. The log then says how long the order waited for a listener, in whole
+seconds and from one second up: ``OK 40ms (waited 12s)``. Orders that wait close to their TTL mean
+that others expire, and those leave no trace in the log.
+
 A request has failed when the device gave no usable answer. A result that
 cannot be sent on, for example because the database is down, is not a
 failed request: the worker logs it, the result is lost, and the device is
@@ -119,7 +132,28 @@ All possible fields in an order are::
 	ID        string   `json:",omitempty"`
 	Result    ResolveM // Auto (default) = resolve based on input, OID = leave OIDs unresolved, Resolve = try to resolve
 
-Target, Oids and Community is considered sufficiently explained above.
+Target and Community is considered sufficiently explained above.
+
+An OID is a number or a name from the loaded MIBs, and names are case
+sensitive. Get asks for exactly what is given, so the OID needs its index:
+``sysName.0`` for something there is one of, ``ifHCInOctets.10`` for a row
+of a table. Without it (``sysName``) there is no such value on the device,
+and the result is empty. For GetElements it is the other way around: give
+the column (``ifHCInOctets``), and the worker adds the index.
+
+A field that is not in this list is ignored, and the worker logs the name
+of the first one: an order with ``comunity`` is run with the default
+community.
+
+A device can only have one order running at a time. An order for a target
+that is busy does not wait for it. It fails, and is tried once more like
+any other failed order. Two orders for one device posted at the same time
+can therefore cost you one of them: put what you want in one order, or
+spread them out.
+
+Always use the same target for the same device. The worker goes by the
+text: it takes ``sw1`` and ``sw1.example.com`` for two devices, polls them
+at the same time and keeps a map for each.
 
 A target is a name or an address. A name that has both an IPv6 and an IPv4
 address is asked over IPv6 first, once, with a timeout of 3 seconds. If
@@ -163,18 +197,19 @@ The documentation here provides examples of un-transformed JSON output. The
 most common transformation applied will be splitting nested data of, e.g.,
 GetElements into individual metrics.
 
-**However**, the primary use-case so far is storing data in InfluxDB. If
-this applies to you, assume that anything referred to as Metadata is
-available as tags, and the rest is data.
+If you store the results in InfluxDB, anything referred to as Metadata is
+available as tags, and the rest is data. For PostgreSQL there is an example
+in ``docs/examples/output-junos-telemetry/``.
 
 An OCTET STRING is sent as text or as hex. With a ``DISPLAY-HINT`` in the
 MIB it is printed as the hint says: ``36:e9:f1:4f:ab:45`` for
-``ifPhysAddress``. Without one it is sent as text when it reads as text,
-meaning valid UTF-8 where every character is printable or white space.
-Anything else is sent as hex bytes: ``lldpRemChassisId`` gives
+``ifPhysAddress``. NULs at the end of a hinted text are left out. Without
+a hint, or for an OID that no loaded MIB covers, it is sent as text when it
+reads as text, meaning valid UTF-8 where every character is printable or
+white space. Anything else is sent as hex bytes: ``lldpRemChassisId`` gives
 ``2C 6B F5 DA 22 C0``. Text with a control character in it, such as a
-trailing NUL, is hex too. Six printable bytes are sent as text even when
-they are a MAC address.
+trailing NUL, is hex too when there is no hint. Six printable bytes are
+sent as text even when they are a MAC address.
 
 GET
 ---
@@ -182,7 +217,7 @@ GET
 Parameters used: `Target`, `Oids`, `Mode`, `Community`, `Result`, `ID`
 
 Typically used to fetch data that is not part of a table. E.g.:
-``sysName``, ``sysUptime``, etc.
+``sysName.0``, ``sysUpTime.0``, etc.
 
 Example::
 
@@ -211,6 +246,10 @@ Result::
             }
           ]
         }
+
+One request asks for up to 50 OIDs, and an order with more is split. A
+device that says that the answer would be too big (``tooBig``) is asked for
+half as many at a time for the rest of the order.
 
 This polls `vm-lol1` for ``sysName.0``. Fully numeric OIDs can also be
 used::
@@ -278,7 +317,8 @@ Result::
 Walk
 ----
 
-Parameters used: `Target`, `Oids`, `Mode`, `Community`, `Result`, `ID`
+Parameters used: `Target`, `Oids`, `Mode`, `Community`, `Result`, `ID`,
+`Key`
 
 Does a bulkwalk, which is generally slow. Typical use case: Discovery,
 one-offs.
@@ -286,6 +326,10 @@ one-offs.
 A walk gives what is below each OID in the order, also when no loaded MIB
 covers the OID. An index on a column or a scalar is ignored: ``ifName.501``
 walks all of ``ifName``.
+
+With a ``Key`` the elements are named by that column, as in GetElements, and
+not by their index. Get does the same with a ``Key``. A walk with
+``Elements`` is refused: it gives all there is, so they would do nothing.
 
 Example::
 
@@ -408,7 +452,9 @@ up to 50 OIDs each. It will build and cache a map of elements to indexes
 based on a key behind the scenes. If no key is provided "ifName" is assumed.
 
 The key column must hold strings (octet strings, IP addresses or OIDs). An
-order whose key names a numeric column, such as ``ifIndex``, fails.
+order whose key names a numeric column, such as ``ifIndex``, fails. The key
+can be a numeric OID that no loaded MIB covers. The device is asked for a
+new map with every order for as long as its key column is empty.
 
 Example::
 
@@ -467,13 +513,21 @@ nothing matched and sends no result. The names are those of the cached
 map, so a name newer than the map is not matched until the map is built
 again (see BuildMap and ClearMap below).
 
+A device can give its rows new indexes, after a reboot say, and the map is
+then wrong. Have the key itself among the ``oids``, as ``ifName`` in the
+example. The worker compares it with the map. If an index has got another
+name, the order fails, nothing is sent, and the one retry builds a new map.
+If an index has no name any more, what is there is sent, and the next order
+builds a new map. Without the key in the order there is nothing to compare,
+and values can come out under the name of another element until the map is
+built again.
+
 An other example, using ``hrSWInstalledTable``::
 
         {
                 "target": "vm-lol2",
                 "mode": "GetElements",
                 "oids": [ "hrSWInstalledIndex", "hrSWInstalledName", "hrSWInstalledID","hrSWInstalledType", "hrSWInstalledDate" ],
-                "ooids": [ "hrSWInstalledName", "hrSWInstalledDate" ],
                 "key": "hrSWInstalledName",
                 "elements": [".*chrom.*"]
         }

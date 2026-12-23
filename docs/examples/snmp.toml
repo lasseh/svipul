@@ -1,10 +1,12 @@
 # Svipul SNMP config
 # This is still a bit rudimentary, but should work.
+#
+# The worker does not start with a key in here that it does not know.
 
 # DefaultCommunity string, used as SNMP community when order doesn't
 # contain a community
 #	
-# DefaultCommunity=public
+#DefaultCommunity="public"
 
 # Workers          int, number of listeners running orders in parallel, at least 1
 #Workers=10
@@ -12,15 +14,16 @@
 # Debug            bool, enable more debug output
 #Debug=false
 
-# Broker		 string, the url for the AMQP/RabbitMQ queue
+# Broker		 string, the url for the AMQP/RabbitMQ queue. In the
+# user name and the password, write / ? # % and space as %2F %3F %23 %25 %20
 #Broker="amqp://guest:guest@localhost:5672/"
 
 # MibPaths         []string, list of paths where to look for mibs. A path
 # that does not exist is skipped. The default is the checkout's copy, then
-# where the RPM and `make install PREFIX=/usr` put it. With another PREFIX,
-# set it to PREFIX/share/svipul/mibs. After these come the directories
-# net-snmp and libsmi read MIBs from.
-#MibPaths=["mibs/modules", "/usr/share/svipul/mibs"]
+# where the RPM and a plain `make install` put it. If you installed with a
+# PREFIX of your own, set it to PREFIX/share/svipul/mibs. After these come
+# the directories net-snmp and libsmi read MIBs from.
+#MibPaths=["mibs/modules", "/usr/share/svipul/mibs", "/usr/local/share/svipul/mibs"]
 
 # MibModules       []string, list of individual modules to load
 #MibModules = ["LONG LIST OF DEFAULT MIBS"]
@@ -29,7 +32,7 @@
 # use for the output.
 #OutputConfig="/etc/svipul/output.d/"
 
-# MaxMapAge        time.Duration, how long maps are cached
+# MaxMapAge        time.Duration, how long maps are cached, at least "1s"
 #MaxMapAge="1h"
 
 # IPv6First        bool, ask a target name that has both an IPv6 and an IPv4

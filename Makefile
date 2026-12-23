@@ -41,10 +41,13 @@ install: binaries man
 	@install -D -m 0755 svipul-addjob ${DESTDIR}${PREFIX}/bin/svipul-addjob
 	@install -D -m 0644 svipul-snmp.1 ${DESTDIR}${PREFIX}/share/man/man1/svipul-snmp.1
 	@install -D -m 0644 svipul-addjob.1 ${DESTDIR}${PREFIX}/share/man/man1/svipul-addjob.1
-	@install -D -m 0644 docs/examples/output/default.json ${DESTDIR}/etc/svipul/output.d/default.json
-	@install -D -m 0644 docs/examples/snmp.toml ${DESTDIR}/etc/svipul/snmp.toml
+	@# A config that is there already is somebody's. snmp.toml holds the
+	@# broker's password.
+	@test -e ${DESTDIR}/etc/svipul/output.d/default.json || install -D -m 0644 docs/examples/output/default.json ${DESTDIR}/etc/svipul/output.d/default.json
+	@test -e ${DESTDIR}/etc/svipul/snmp.toml || install -D -m 0640 docs/examples/snmp.toml ${DESTDIR}/etc/svipul/snmp.toml
 	@install -D -m 0644 mibs/modules/* -t ${DESTDIR}${PREFIX}/share/svipul/mibs/
 	@install -D -m 0644 build/svipul-snmp.service ${DESTDIR}${PREFIX}/lib/systemd/system/svipul-snmp.service
+	@sed -i 's|^ExecStart=/usr/|ExecStart=${PREFIX}/|' ${DESTDIR}${PREFIX}/lib/systemd/system/svipul-snmp.service
 	@cd docs; \
 	find . -type f -exec install -D -m 0644 {} ${DESTDIR}${DOCDIR}/{} \;
 	@install -D -m 0644 README.rst LICENSE -t ${DESTDIR}${DOCDIR}/
@@ -56,6 +59,8 @@ build/redhat-svipul.spec: build/redhat-svipul.spec.in FORCE
 
 rpm: build/redhat-svipul.spec
 	@echo 🎇 Triggering huge-as-heck rpm build
+	@# make does not see that a new tag changes the version in them
+	@rm -f svipul-snmp svipul-addjob
 	@mkdir -p rpm-prep/BUILDROOT
 	@# _unitdir is what RHEL has; set, so a build host without systemd's
 	@# rpm macros puts the unit there too
@@ -76,7 +81,7 @@ DIST=svipul-${GIT_DESCRIBE}-$(shell go env GOOS)-$(shell go env GOARCH).tar.gz
 # files. Owned by root in the tarball; --owner and --group need GNU tar.
 dist:
 	@echo 📦 Packing the installed tree
-	@rm -rf dist-prep
+	@rm -rf dist-prep svipul-snmp svipul-addjob # see rpm
 	@$(MAKE) --no-print-directory install DESTDIR=$$(pwd)/dist-prep PREFIX=/usr
 	@tar -C dist-prep --owner=0 --group=0 --numeric-owner -czf ${DIST} .
 	@echo ⭐ Tarball built: ./${DIST}
@@ -97,7 +102,7 @@ clean:
 	@rm -f svipul-snmp.1 svipul-addjob.1
 	@rm -rf agenttest dist-prep svipul-*.tar.gz notes
 
-check: test fmtcheck vet lint doccheck
+check: test vet lint doccheck
 
 doccheck:
 	@echo 📖 Parsing the reStructuredText docs
@@ -114,17 +119,14 @@ lint:
 mibs:
 	@echo ✊ Grabbing mibs
 	@tools/get_mibs.sh
+
 vet:
 	@echo 🔬 Vetting code
 	@go vet ./...
 
-fmtcheck:
-	@echo 🦉 Checking format with gofmt -d -s
-	@if [ "x$$(find . -name '*.go' -not -wholename './gen/*' -and -not -wholename './vendor/*' -exec gofmt -d -s {} +)" != "x" ]; then find . -name '*.go' -not -wholename './gen/*' -and -not -wholename './vendor/*' -exec gofmt -d -s {} +; exit 1; fi
-
 fmtfix:
 	@echo 🎨 Fixing formating
-	@find . -name '*.go' -not -wholename './gen/*' -and -not -wholename './vendor/*' -exec gofmt -d -s -w {} +
+	@golangci-lint fmt
 
 test:
 	@echo 🧐 Testing, without SQL-tests
@@ -161,7 +163,12 @@ tidy:
 
 vulncheck:
 	@echo 🛡 Scanning for known vulnerabilities
-	@govulncheck ./...
+	@govulncheck ./... || test $$? -eq 3
+	@# Fails only on what an upgrade would fix. hamba/avro, which Skogul
+	@# brings in, has three that nobody will fix: it is archived.
+	@json=$$(govulncheck -format json ./...) && \
+	fixed=$$(printf '%s\n' "$$json" | jq -r '.finding | select(.fixed_version and .trace[0].function) | "\(.osv): fixed in \(.trace[0].module) \(.fixed_version)"') && \
+	{ [ -z "$$fixed" ] || { printf '%s\n' "$$fixed" | sort -u; exit 1; }; }
 
 fix:
 	@echo 🪄 Applying go fix modernizers
@@ -169,4 +176,4 @@ fix:
 
 FORCE:
 
-.PHONY: clean test bench help install rpm release dist upgrade tidy vulncheck fix lint build agenttest doccheck hooks
+.PHONY: mibs clean test bench help install rpm release dist upgrade tidy vulncheck fix lint build agenttest doccheck hooks

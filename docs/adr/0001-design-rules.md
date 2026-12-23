@@ -109,7 +109,8 @@ replaceable. Anything that needs knowledge of the wider system stays outside it.
   name↔index map, then send exact GETs. New polling features follow that shape
   (discover infrequently, fetch exactly). Request sizes stay bounded (50 OIDs
   per GET, 10 max-repetitions, 1 retry, 3 s timeout); change them only after
-  testing on slow hardware.
+  testing on slow hardware. An agent that finds a GET too big for one answer
+  is asked for half (D18).
   *Stated: `docs/API.rst` "Walk" and "GetElements"; diagram note on the
   inventory looper.*
 
@@ -192,8 +193,10 @@ replaceable. Anything that needs knowledge of the wider system stays outside it.
   the plain version.
   *Stated in those commit messages.*
 - **R18. Logging: one line per order, debug free when off, no secrets.** Keep
-  the `[listener]: target OK|FAIL duration` line as the operational log. Use
-  `svipul.Debugf` in hot paths. Redact credentials (da1ca18).
+  the `[listener]: target OK|FAIL duration` line as the operational log. What
+  there is to say about an order that went well, such as values that are
+  missing, goes in parentheses at the end of that line. Use `svipul.Debugf`
+  in hot paths. Redact credentials (da1ca18).
   *Stated: `log.go`.*
 - **R19. Config is one TOML file with compiled-in defaults that run out of
   the box. No new command-line flags.** A new setting is a field in
@@ -226,10 +229,11 @@ replaceable. Anything that needs knowledge of the wider system stays outside it.
   pure logic. Behaviour is checked by running example orders against snmpd
   (`docs/snmpd-testing/`; `make agenttest` does it in docker) and, where
   possible, real switch hardware. Host aliases fake many devices for lock
-  testing. The gate is `make check` (tests under the race detector, gofmt,
-  vet, golangci-lint, and docutils parsing every `.rst` file). `make hooks`
-  makes git run it before each commit, and `.github/workflows/check.yml`
-  runs it on each push.
+  testing. The gate is `make check` (tests under the race detector, vet,
+  golangci-lint, which checks the format too, and docutils parsing every
+  `.rst` file). `make hooks` makes git run it before each commit.
+  `.github/workflows/check.yml` runs it and `make agenttest` on each push,
+  and `release.yml` builds the packages.
   *Stated: `docs/examples/orders/README.rst`, `docs/snmpd-testing/README.rst`.*
 - **R23. Licence and headers stay.** LGPL-2.1, also for the fork. Every Go
   file carries the licence header with copyright and author; new files get
@@ -348,9 +352,9 @@ Codes are not reused. Fixed, and gone from the list:
   `IpV4orV6Addr`, which no bundled MIB has, is gone. A value whose Go type
   does not fit the MIB is passed on as it came for every type, not only
   BITS; a NULL is null, where an enum or an OCTET STRING made a blank or
-  `<nil>` of it. gomib has no `ccitt` (0) or `joint-iso-ccitt` (2), so an
-  order for an OID below those that no loaded MIB covers, 2.5.4.3 say,
-  fails where gosmi gave the bare root. A MIB path that is a file fails
+  `<nil>` of it. gomib has no `joint-iso-ccitt` (2), so an order for an
+  OID below it that no loaded MIB covers, 2.5.4.3 say, fails where gosmi
+  gave the bare root. A MIB path that is a file fails
   the start; one that does not exist is skipped, as before. Lookups take
   no lock: gomib does not change its MIBs after the load, and
   `TestLookupConcurrent` decodes as well as looks up under the race
@@ -525,3 +529,39 @@ in `GLOSSARY.md` since the same day.
   `0:0:0:0:0:0:0:0`), and gosmi kept two digits (`00:00:00:00:00:00:00:00`).
   Lasse chose the full form. `smierte_test.go` pins it, so a gomib upgrade
   that changes it fails there.
+
+Made by Lasse on 2026-12-23, on the findings of a review of the whole
+repository.
+
+- **D18.** An agent that answers a GET with `tooBig` is asked for half as
+  many OIDs, down to one, for the rest of that request. The order failed
+  before, also on its second run, so such a device was never polled.
+  `genErr` still fails the order. It says that something is wrong with the
+  agent and not what, and asking for less has not been seen to help. The
+  error names the OID.
+- **D19.** When an order asks for the key column, the name in the answer is
+  compared with the map. If it is not the same, the device has given its
+  rows new indexes: the map is dropped and the order fails, so nothing is
+  sent under the wrong name and the one retry gets a new map. An index that
+  gives no name at all is an interface that has moved or is gone. Nothing is
+  wrong with the rest of the answer, so it is sent, and the map is dropped
+  for the next order. It costs no request, and a walk only when something
+  has changed. An order without the key column has nothing to compare and is
+  sent as before.
+- **D20.** Values that reached the database wrong are changed. The NULs at
+  the end of a text with a display hint go, since Postgres takes no string
+  with one. An OCTET STRING that no loaded MIB covers is text or hex, by the
+  rule of G19. It was base64.
+- **D21.** What we can tell is a mistake is refused. `elements` in an order
+  that is not GetElements is, like an order without a mode (D7), and so is a
+  key we do not know in the config file. A field we do not know in an order
+  is only logged: an issuer may be newer than the worker. That is a line of
+  its own next to the one of R18, since it is seen before a listener has the
+  order.
+- **D22.** The database protects its other users from svipul with a
+  `CONNECTION LIMIT` on svipul's role. Skogul opens one connection for each
+  send, up to `Workers` of them (D16), and at 100 Postgres has none left for
+  anybody else. A send over the limit fails and its result is lost. A limit
+  in Skogul's `sql` sender would make such a send wait instead (`MaxConns`,
+  written for the fork of Skogul). The release svipul is built with does not
+  have it.

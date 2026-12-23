@@ -24,6 +24,7 @@
 package smierte_test
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"reflect"
@@ -92,6 +93,16 @@ func TestIndex(t *testing.T) {
 	}
 }
 
+// gomib has no node for joint-iso-ccitt (2), and answers with the root of
+// everything, which has no name and no OID.
+func TestLookupWithoutAnyParent(t *testing.T) {
+	for _, oid := range []string{".2.16.578", "2.16.578", ".2"} {
+		if n, err := smierte.Lookup(oid); err == nil {
+			t.Errorf("Lookup(%q) gave %q, want an error", oid, n.WalkFrom())
+		}
+	}
+}
+
 // A walk must not start higher up than what was asked for, and an index
 // on a column or scalar has never narrowed a walk.
 func TestWalkFrom(t *testing.T) {
@@ -128,11 +139,13 @@ func TestWalkFrom(t *testing.T) {
 // []byte for OctetString and string for IpAddress and OIDs.
 func TestValue(t *testing.T) {
 	mac := []byte{0x36, 0xe9, 0xf1, 0x4f, 0xab, 0x45}
+	macOID := "ifPhysAddress.501"
 	sw := "busybox-1.37"
 	swOID := "hrSWInstalledName.3"
 	chassisOID := "lldpRemChassisId.600763.531.10"
 	agentOID := ".1.3.6.1.4.1.8072.3.2.10"
 	nextHopOID := "inetCidrRouteNextHop.1"
+	jnxOID := ".1.3.6.1.4.1.2636.3.1.13.1.5.9.1.0.0"
 	tests := []struct {
 		about string
 		oid   string
@@ -147,7 +160,7 @@ func TestValue(t *testing.T) {
 		{"bits from a textual convention, LLDP", "lldpLocSysCapEnabled.0", []byte{0x28}, "28[bridge(2) router(4)]"},
 		{"bits sent as an integer", "dot3ControlFunctionsSupported.7", 128, 128},
 		{"oid stays as it came", "sysObjectID.0", agentOID, agentOID},
-		{"octet string with DisplayHint 1x:", "ifPhysAddress.501", mac, "36:e9:f1:4f:ab:45"},
+		{"octet string with DisplayHint 1x:", macOID, mac, "36:e9:f1:4f:ab:45"},
 		{"octet string with DisplayHint 255a", "sysName.0", []byte("sw1"), "sw1"},
 		// 2x in full (D17). gosmi gave 200:5eff:fe00:5301, net-snmp
 		// gives the same.
@@ -173,7 +186,15 @@ func TestValue(t *testing.T) {
 		{"Integer with DisplayHint d stays a number", "ifIndex.501", 501, 501},
 		{"TimeTicks stay a number", "sysUpTime.0", uint32(12345), uint32(12345)},
 		{"node without a type", "ifTable", 5, 5},
-		{"oid outside the loaded MIBs", ".1.3.6.1.4.1.2636.3.1.13.1.5.9.1.0.0", []byte("x"), []byte("x")},
+		// What no MIB covers is text or hex too. As bytes it became base64
+		// in the JSON (D20).
+		{"no MIB, text", jnxOID, []byte("midplane"), "midplane"},
+		{"no MIB, bytes", jnxOID, []byte{0x2c, 0x6b, 0xf5, 0xda, 0x22, 0xc0}, "2C 6B F5 DA 22 C0"},
+		{"no MIB, a number", jnxOID, 41, 41},
+		// A NUL from a C string is not part of the text, and Postgres
+		// takes no string that has one (D20).
+		{"DisplayHint 255a, trailing NULs", "ifDescr.501", []byte("eth0\x00\x00"), "eth0"},
+		{"DisplayHint 1x:, ends in a zero byte", macOID, []byte{0x36, 0xe9, 0xf1, 0x4f, 0xab, 0x00}, "36:e9:f1:4f:ab:00"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.about, func(t *testing.T) {
@@ -194,6 +215,27 @@ func TestValue(t *testing.T) {
 	}
 	if got := n.Value(7); got != 7 {
 		t.Errorf("Value(7) on a failed lookup = %#v, want 7", got)
+	}
+}
+
+// Real BITS are a few bytes. A device that sends a packet full of them does
+// not get a name for each bit: 65000 bytes became 8 MB.
+func TestValueLongBits(t *testing.T) {
+	n, err := smierte.Lookup("dot3adAggPortActorAdminState.7")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, size := range []int{64, 65, 65000} {
+		s, ok := n.Value(bytes.Repeat([]byte{0xff}, size)).(string)
+		if !ok {
+			t.Fatalf("BITS of %d bytes did not give a string", size)
+		}
+		if named := strings.Contains(s, "["); named != (size <= 64) {
+			t.Errorf("BITS of %d bytes: named bits is %v", size, named)
+		}
+		if !strings.HasPrefix(s, "FF FF") {
+			t.Errorf("BITS of %d bytes does not start with its hex", size)
+		}
 	}
 }
 

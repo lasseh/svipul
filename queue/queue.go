@@ -44,6 +44,10 @@ import (
 	"errors"
 	"fmt"
 	"math/rand/v2"
+	"net"
+	"slices"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/lasseh/svipul"
@@ -53,8 +57,9 @@ import (
 // Name is the queue the orders are on.
 const Name = "svipul"
 
-// reconnectDelay is the wait before a new attempt to reach the broker.
-const reconnectDelay = 5 * time.Second
+// reconnectDelay is the wait before a new attempt to reach the broker. It
+// is a variable so the tests do not have to wait.
+var reconnectDelay = 5 * time.Second
 
 // requeueDelay gives the wait before a failed order goes back on the
 // queue. It is a variable so the tests do not have to wait.
@@ -63,16 +68,43 @@ var requeueDelay = func() time.Duration {
 	return time.Second*1 + time.Second*time.Duration(delayR)
 }
 
+// publishTimeout is how long the broker has to take an order. It is a
+// variable so the tests do not have to wait.
+var publishTimeout = 5 * time.Second
+
 // Queue is a connection to the broker, with the queue declared.
 type Queue struct {
-	conn *amqp.Connection
-	ch   *amqp.Channel
+	conn     *amqp.Connection
+	ch       *amqp.Channel
+	closed   chan *amqp.Error // why the broker closed the channel
+	returned chan amqp.Return // an order the broker had no queue for
+}
+
+// Address gives the host and port of a broker from its URL, for the log. The
+// error for a URL we cannot use does not say what is wrong with it: what the
+// parser says quotes the URL, and with it the password.
+func Address(broker string) (string, error) {
+	uri, err := amqp.ParseURI(broker)
+	// An @ after the first / ? or # means that the password had one of
+	// those in it, and that the host is what came before it.
+	_, rest, _ := strings.Cut(broker, "://")
+	if i := strings.IndexAny(rest, "/?#"); i >= 0 && strings.Contains(rest[i:], "@") {
+		err = errors.New("password not escaped")
+	}
+	if err != nil {
+		return "", errors.New("can't use the broker url: it has to be amqp://user:password@host:port/, " +
+			"with / ? # % and space in the user and password as %2F %3F %23 %25 %20")
+	}
+	return net.JoinHostPort(uri.Host, strconv.Itoa(uri.Port)), nil
 }
 
 // Open connects to the broker and declares the queue. Everything that uses
 // the queue declares it here, since RabbitMQ refuses a declaration that is
 // not the same as the one the queue was made with.
 func Open(broker string) (*Queue, error) {
+	if _, err := Address(broker); err != nil {
+		return nil, err
+	}
 	conn, err := amqp.Dial(broker)
 	if err != nil {
 		return nil, fmt.Errorf("can't connect to broker: %w", err)
@@ -94,7 +126,30 @@ func Open(broker string) (*Queue, error) {
 		conn.Close()
 		return nil, fmt.Errorf("can't declare queue: %w", err)
 	}
-	return &Queue{conn: conn, ch: ch}, nil
+	// Without this the broker says nothing about an order it refuses.
+	if err := ch.Confirm(false); err != nil {
+		conn.Close()
+		return nil, fmt.Errorf("can't ask for confirms: %w", err)
+	}
+	return &Queue{
+		conn:     conn,
+		ch:       ch,
+		closed:   ch.NotifyClose(make(chan *amqp.Error, 1)),
+		returned: ch.NotifyReturn(make(chan amqp.Return, 1)),
+	}, nil
+}
+
+// reason is why the broker closed the channel, or nil if it gave none. The
+// library reports it before it ends what was waiting for the channel.
+func (q *Queue) reason() error {
+	select {
+	case r := <-q.closed:
+		if r != nil {
+			return r
+		}
+	default:
+	}
+	return nil
 }
 
 // Close ends the connection to the broker.
@@ -103,23 +158,50 @@ func (q *Queue) Close() {
 	q.conn.Close()
 }
 
-// Publish posts one order. The order is not persistent, and it is gone
-// when ttl has passed whether a collector took it or not.
+// Publish posts one order and waits until the broker has put it on the
+// queue. The order is not persistent, and it is gone when ttl has passed
+// whether a collector took it or not.
 func (q *Queue) Publish(order []byte, ttl time.Duration) error {
-	// One timeout per publish: amqp091 honours the context, so
-	// a shared one would end every loop after 5 seconds.
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	// One timeout per publish: a shared one would end every loop after 5
+	// seconds.
+	ctx, cancel := context.WithTimeout(context.Background(), publishTimeout)
 	defer cancel()
-	return q.ch.PublishWithContext(ctx,
+	// The library looks at ctx before it writes and not after, so a write
+	// that the broker does not read is ended by closing the connection.
+	stalled := time.AfterFunc(publishTimeout, func() { _ = q.conn.CloseDeadline(time.Now()) })
+	sent, err := q.ch.PublishWithDeferredConfirmWithContext(ctx,
 		"",    // exchange
 		Name,  // routing key
-		false, // mandatory
+		true,  // mandatory: hand it back if the queue is gone
 		false, // immediate
 		amqp.Publishing{
 			ContentType: "text/json",
+			Timestamp:   time.Now(), // for the worker's log
 			Expiration:  fmt.Sprintf("%d", ttl.Milliseconds()),
 			Body:        order,
 		})
+	stalled.Stop()
+	if err != nil {
+		return err
+	}
+	taken, err := sent.WaitContext(ctx)
+	if err != nil {
+		return fmt.Errorf("no answer from the broker: %w", err)
+	}
+	if !taken {
+		if reason := q.reason(); reason != nil {
+			return reason
+		}
+		return errors.New("the broker did not take the order")
+	}
+	select {
+	case r, ok := <-q.returned:
+		if ok { // or the connection was lost after the order was taken
+			return fmt.Errorf("the broker returned the order: %s", r.ReplyText)
+		}
+	default:
+	}
+	return nil
 }
 
 // ErrNoRequeue is in every error that NoRequeue has marked.
@@ -141,10 +223,11 @@ type job[T any] struct {
 }
 
 // Serve takes orders off the queue and runs handle for each, with workers
-// of them going at a time. T is what an order is decoded into. Serve does
-// not return: when the broker is lost, or was not there to begin with, it
+// of them going at a time. T is what an order is decoded into. What handle
+// has to say about an order that went well goes in the log. Serve does not
+// return: when the broker is lost, or was not there to begin with, it
 // tries again every 5 seconds.
-func Serve[T any](broker string, workers int, handle func(*T) error) {
+func Serve[T any](broker string, workers int, handle func(*T) (note string, err error)) {
 	c := make(chan job[T])
 	for i := range workers {
 		go listener(c, fmt.Sprintf("%d", i), handle)
@@ -160,15 +243,16 @@ func Serve[T any](broker string, workers int, handle func(*T) error) {
 
 // listener runs the orders that come on c, and acks each one or puts it
 // back.
-func listener[T any](c <-chan job[T], name string, handle func(*T) error) {
+func listener[T any](c <-chan job[T], name string, handle func(*T) (note string, err error)) {
 	svipul.Debugf("Starting listener %s...", name)
 	for order := range c {
 		now := time.Now()
-		err := handle(&order.order)
+		age := waited(order.delivery.Timestamp, now)
+		note, err := handle(&order.order)
 		since := time.Since(now).Round(time.Millisecond * 10)
 		if err != nil {
 			requeue := !order.delivery.Redelivered && !errors.Is(err, ErrNoRequeue)
-			svipul.Logf("[%2s]: %-15v FAIL %s: %s (requeue: %v)", name, &order.order, since.String(), err, requeue)
+			svipul.Logf("[%2s]: %-15v FAIL %s: %s (requeue: %v)%s", name, &order.order, since.String(), err, requeue, notes(age))
 			if requeue {
 				d := requeueDelay()
 				svipul.Debugf("Sleeping %v before NACK/requeue", d)
@@ -180,13 +264,35 @@ func listener[T any](c <-chan job[T], name string, handle func(*T) error) {
 			}
 
 		} else {
-			svipul.Logf("[%2s]: %-15v OK %s", name, &order.order, since.String())
+			svipul.Logf("[%2s]: %-15v OK %s%s", name, &order.order, since.String(), notes(note, age))
 			err2 := order.delivery.Ack(false)
 			if err2 != nil {
 				svipul.Logf("Ack failed: %s", err2)
 			}
 		}
 	}
+}
+
+// waited says how long ago an order was posted, for the log: near the TTL,
+// the worker is falling behind, and the orders that expired before a
+// listener was free leave no trace here. It is blank if the issuer did not
+// set the timestamp of the message, which is in whole seconds, and for less
+// than a second.
+func waited(posted, now time.Time) string {
+	age := now.Sub(posted).Truncate(time.Second)
+	if posted.IsZero() || age <= 0 {
+		return ""
+	}
+	return fmt.Sprintf("waited %v", age)
+}
+
+// notes puts what there is to say about an order in parentheses.
+func notes(s ...string) string {
+	s = slices.DeleteFunc(s, func(n string) bool { return n == "" })
+	if len(s) == 0 {
+		return ""
+	}
+	return " (" + strings.Join(s, ", ") + ")"
 }
 
 // consume connects to the broker and hands orders to c until the connection
@@ -201,8 +307,7 @@ func consume[T any](broker string, workers int, c chan<- job[T]) error {
 		return err
 	}
 	defer q.Close()
-	closed := q.ch.NotifyClose(make(chan *amqp.Error, 1))
-	err = q.ch.Qos(workers+1, 0, true)
+	err = q.ch.Qos(workers+1, 0, false)
 	if err != nil {
 		return fmt.Errorf("can't set qos: %w", err)
 	}
@@ -221,14 +326,10 @@ func consume[T any](broker string, workers int, c chan<- job[T]) error {
 	}
 	svipul.Logf("Listening for orders")
 	feed(msgs, c)
-	// The library reports the reason before it closes msgs. There is none
-	// when only the consumer was cancelled, as when the queue is deleted.
-	select {
-	case reason := <-closed:
-		if reason != nil {
-			return fmt.Errorf("lost the broker: %w", reason)
-		}
-	default:
+	// There is none when only the consumer was cancelled, as when the queue
+	// is deleted.
+	if reason := q.reason(); reason != nil {
+		return fmt.Errorf("lost the broker: %w", reason)
 	}
 	return errors.New("lost the broker: no more orders from the queue")
 }

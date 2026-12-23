@@ -1,0 +1,17 @@
+# Looks for known vulnerabilities once a week, since they turn up in code
+# that has not changed. Fails when an upgrade would fix one: make upgrade.
+name: vulncheck
+on:
+  schedule:
+    - cron: '17 5 * * 1'
+  workflow_dispatch:
+jobs:
+  vulncheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+      - run: go install golang.org/x/vuln/cmd/govulncheck@latest
+      - run: make vulncheck
