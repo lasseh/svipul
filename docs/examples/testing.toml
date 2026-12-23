@@ -4,7 +4,7 @@
 # DefaultCommunity string, used as SNMP community when order doesn't
 # contain a community
 #	
-# DefaultCommunity=public
+# DefaultCommunity="public"
 
 # Workers          int, number of listeners running orders in parallel, at least 1
 # Workers=10

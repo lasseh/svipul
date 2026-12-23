@@ -155,16 +155,25 @@ var Config = conf{
 }
 
 // ParseConfig reads the TOML file f into Config. Keys the file leaves out
-// keep their defaults.
+// keep their defaults. A key we do not know is an error: it is most likely
+// a known one spelled wrong, and the default would be used without a word.
 func ParseConfig(f string) error {
 
-	_, err := toml.DecodeFile(f, &Config)
+	md, err := toml.DecodeFile(f, &Config)
 	if err != nil {
 		return fmt.Errorf("failed to read configuration file: %w", err)
+	}
+	if unknown := md.Undecoded(); len(unknown) > 0 {
+		return fmt.Errorf("config has unknown keys: %v", unknown)
 	}
 	// With no workers, orders are taken off the queue and never run.
 	if Config.Workers < 1 {
 		return fmt.Errorf("config sets Workers to %d, need at least 1", Config.Workers)
+	}
+	// A number without a unit is nanoseconds, and every order would then
+	// build its map anew.
+	if Config.MaxMapAge < time.Second {
+		return fmt.Errorf(`config sets MaxMapAge to %v, need at least 1s (write it with a unit: "1h")`, Config.MaxMapAge)
 	}
 	return nil
 }

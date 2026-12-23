@@ -44,7 +44,9 @@ import (
 	"errors"
 	"fmt"
 	"math/rand/v2"
+	"net"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -71,10 +73,31 @@ type Queue struct {
 	ch   *amqp.Channel
 }
 
+// Address gives the host and port of a broker from its URL, for the log. The
+// error for a URL we cannot use does not say what is wrong with it: what the
+// parser says quotes the URL, and with it the password.
+func Address(broker string) (string, error) {
+	uri, err := amqp.ParseURI(broker)
+	// An @ after the first / ? or # means that the password had one of
+	// those in it, and that the host is what came before it.
+	_, rest, _ := strings.Cut(broker, "://")
+	if i := strings.IndexAny(rest, "/?#"); i >= 0 && strings.Contains(rest[i:], "@") {
+		err = errors.New("password not escaped")
+	}
+	if err != nil {
+		return "", errors.New("can't use the broker url: it has to be amqp://user:password@host:port/, " +
+			"with / ? # % and space in the user and password as %2F %3F %23 %25 %20")
+	}
+	return net.JoinHostPort(uri.Host, strconv.Itoa(uri.Port)), nil
+}
+
 // Open connects to the broker and declares the queue. Everything that uses
 // the queue declares it here, since RabbitMQ refuses a declaration that is
 // not the same as the one the queue was made with.
 func Open(broker string) (*Queue, error) {
+	if _, err := Address(broker); err != nil {
+		return nil, err
+	}
 	conn, err := amqp.Dial(broker)
 	if err != nil {
 		return nil, fmt.Errorf("can't connect to broker: %w", err)

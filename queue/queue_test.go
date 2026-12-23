@@ -28,6 +28,7 @@ import (
 	"errors"
 	"log"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -143,6 +144,44 @@ func TestOrders(t *testing.T) {
 }
 
 func (o *testOrder) String() string { return o.Target }
+
+// A password with a character that has to be escaped breaks the URL, and
+// the parser quotes what it choked on. No part of it may reach the log
+// (audit F2).
+func TestAddress(t *testing.T) {
+	for broker, want := range map[string]string{
+		"amqp://guest:guest@localhost:5672/": "localhost:5672",
+		"amqp://u:p%2Fw@rabbit/":             "rabbit:5672",
+		"amqps://u:p@w@[2001:db8::1]/":       "[2001:db8::1]:5671",
+	} {
+		if got, err := Address(broker); err != nil || got != want {
+			t.Errorf("Address(%q) = %q, %v, want %q", broker, got, err, want)
+		}
+	}
+	for _, broker := range []string{
+		"amqp://u:s3cr/3t@rabbit/",
+		"amqp://u:s3cr?3t@rabbit/",
+		"amqp://u:s3cr#3t@rabbit/",
+		"amqp://u:s3cr%3t@rabbit/",
+		"amqp://u:s3cr 3t@rabbit/",
+		"u:s3cr3t@rabbit",
+		// Everything up to the slash looks like a host and a port.
+		"amqp://s3cr:33/3t@rabbit/",
+		"",
+	} {
+		got, err := Address(broker)
+		if err == nil {
+			t.Errorf("Address(%q) = %q, want an error", broker, got)
+			continue
+		}
+		_, openErr := Open(broker)
+		for _, err := range []error{err, openErr} {
+			if err == nil || strings.Contains(err.Error(), "s3cr") || strings.Contains(err.Error(), "3t") {
+				t.Errorf("error for %q is %v, want one without the password", broker, err)
+			}
+		}
+	}
+}
 
 // The line an order gets in the log (R18): what the handler has to say, and
 // how long the order was on the queue when the issuer set the time.

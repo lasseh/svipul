@@ -30,7 +30,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"net/url"
 	"runtime/debug"
 	"sync/atomic"
 	"time"
@@ -69,7 +68,7 @@ func (e *Collector) Init(sc string) error {
 	}
 	err = smierte.Init(svipul.Config.MibModules, svipul.Config.MibPaths)
 	if err != nil {
-		svipul.Fatalf("failed to load mibs: %s", err)
+		return fmt.Errorf("failed to load mibs: %w", err)
 	}
 	return nil
 }
@@ -146,10 +145,10 @@ func main() {
 	if err != nil {
 		svipul.Fatalf("Couldn't initialize collector: %s", err)
 	}
-	amURL, err := url.Parse(svipul.Config.Broker)
+	broker, err := queue.Address(svipul.Config.Broker)
 	if err != nil {
-		svipul.Fatalf("Can't parse broker url: %s", err)
+		svipul.Fatalf("Couldn't parse config: %s", err)
 	}
-	svipul.Debugf("Connecting to broker: %v", amURL.Redacted())
+	svipul.Debugf("Connecting to broker: %s", broker)
 	queue.Serve(svipul.Config.Broker, svipul.Config.Workers, e.Run)
 }
