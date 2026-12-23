@@ -7,8 +7,8 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
-          go-version-file: go.mod
-      - uses: golangci/golangci-lint-action@v9
+          go-version: stable
+      - uses: golangci/golangci-lint-action@v10
         with:
           install-only: true
       - run: pipx install docutils
