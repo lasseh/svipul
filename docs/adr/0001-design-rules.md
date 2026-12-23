@@ -565,3 +565,14 @@ repository.
   in Skogul's `sql` sender would make such a send wait instead (`MaxConns`,
   written for the fork of Skogul). The release svipul is built with does not
   have it.
+- **D23.** An issuer is trusted like the one who runs the worker. An order
+  names any target, and the worker sends its own community there when the
+  order has none (R12), so an issuer can read it. Nothing caps what an order
+  asks for or how many maps a worker keeps either, so orders can use up its
+  memory. In production the broker listens on the loopback address only and
+  has one account. The password is in `snmp.toml`, next to the community, so
+  the ones who can publish are the ones who can read that file: root and the
+  group `svipul`. The issuer has to run on that host, as one of them, also
+  the one for all of the devices. Before one runs anywhere else, two things
+  are needed: an account of its own on the broker that only publishes, and a
+  list in the worker of the targets an order may name.

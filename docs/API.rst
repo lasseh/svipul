@@ -28,6 +28,32 @@ refuses. A broker that still holds that queue refuses the durable one too
 before starting the new worker: ``rabbitmqctl delete_queue svipul``. Orders
 waiting in it are lost, and an old worker that is still running exits.
 
+Who may publish
+---------------
+
+Svipul does not check who an order is from. The users and permissions of
+the broker are the only control, and whoever can publish can:
+
+- read the worker's ``DefaultCommunity``: an order without ``Community``
+  sends it to the target the order names, whatever host that is
+- have the worker ask any host it can reach
+- use up the worker's memory, since nothing limits how much one order asks
+  for
+
+So let only those publish who may read ``snmp.toml`` as well (D23 in
+``adr/0001-design-rules.md``). Whoever can post orders to an API in front of
+the queue is one of them.
+
+An account that only publishes needs write access to the exchange
+``amq.default``. ``svipul-addjob`` also declares the queue, so it needs
+configure access to ``svipul``, and with that the account can delete the
+queue too::
+
+        rabbitmqctl set_permissions issuer '^svipul$' '^amq\.default$' '^$'
+
+Such an account can't read the orders of others, which may have communities
+in them. It can still do all of the above.
+
 
 ``svipul-api``
 --------------

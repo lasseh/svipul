@@ -104,7 +104,8 @@ Everything lives in ``~/jt-lab`` on the server.
            -v ON_ERROR_STOP=1 < ~/svipul/docs/netlab-testing/junos-telemetry/snmp-interface.sql
 
    ``CREATE ROLE svipul LOGIN PASSWORD '...' CONNECTION LIMIT 50 IN ROLE
-   snmp_ingest``. The limit is D22 in the ADR. Use ``docker exec`` without
+   snmp_ingest``. The limit is D22 in the ADR, and newer than the runs
+   below: they had none. Use ``docker exec`` without
    ``-i`` for anything after it in the same script; with ``-i`` it reads
    the rest of a heredoc.
 5. SNMP on lab 16 as in step 2 of ``../README.rst``, community
