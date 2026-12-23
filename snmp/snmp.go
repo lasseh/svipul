@@ -28,6 +28,7 @@
 package snmp
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -99,8 +100,8 @@ func (e *Engine) connect(target, community string, once bool) (Session, error) {
 // TODO: This needs to be split up and possibly refactored. It's a bit of a
 // beast.
 func (e *Engine) Run(o Order) (*skogul.Metric, string, error) { //nolint:gocritic // hugeParam: by value, Run defaults o.Key on its own copy
-	if o.Mode == 0 {
-		return nil, "", fmt.Errorf("order for %q has no mode", o.Target)
+	if err := o.check(); err != nil {
+		return nil, "", err
 	}
 	host, err := inventory.LockHost(o.Target)
 	if err != nil {
@@ -273,9 +274,8 @@ func (t *task) bwCB(pdu gosnmp.SnmpPDU) error {
 // the map cache. There are more than one method of getting OIDS.
 //
 // OIDs can be provided either as a list of numeric IDs, or by the symbolic
-// names. E.g.: .1.3.6.1.2.1.1.5.0 is valid, but so is ifHCInOctets. At the
-// time of this writing, ifHCInOctets.10 is NOT valid, but that is planned
-// for the future.
+// names. E.g.: .1.3.6.1.2.1.1.5.0 is valid, but so are ifHCInOctets and
+// ifHCInOctets.10.
 //
 // If the Elements array is populated, an element map will be used to fetch
 // oids for the matching elements. More plainly: Elements can match
@@ -312,17 +312,37 @@ func (o Order) String() string {
 	return o.Target
 }
 
-// UnmarshalJSON reads an order, and refuses one without a mode. The queue
-// drops what does not decode, so such an order never reaches a device (D7).
+// check refuses an order that says too little or too much about what it
+// wants: one without a mode (D7), and one with elements in a mode that does
+// not use them, which would get everything there is (D21).
+func (o *Order) check() error {
+	if o.Mode == 0 {
+		return fmt.Errorf("order for %q has no mode", o.Target)
+	}
+	if len(o.Elements) > 0 && o.Mode != GetElements {
+		return fmt.Errorf("order for %q has elements, and only GetElements uses them", o.Target)
+	}
+	return nil
+}
+
+// UnmarshalJSON reads an order, and refuses one that check does not take.
+// The queue drops what does not decode, so such an order never reaches a
+// device.
+//
+// A field an order does not have is logged and otherwise ignored. A
+// misspelled community would else be as good as left out, and the device
+// asked with the default one.
 func (o *Order) UnmarshalJSON(b []byte) error {
 	type plain Order // has no UnmarshalJSON, so this does not call itself
 	if err := json.Unmarshal(b, (*plain)(o)); err != nil {
 		return err
 	}
-	if o.Mode == 0 {
-		return fmt.Errorf("order for %q has no mode", o.Target)
+	strict := json.NewDecoder(bytes.NewReader(b))
+	strict.DisallowUnknownFields()
+	if err := strict.Decode(new(plain)); err != nil {
+		svipul.Logf("order for %q: %s, ignored", o.Target, err)
 	}
-	return nil
+	return o.check()
 }
 
 // ResolveM is how the OIDs in a result are written.

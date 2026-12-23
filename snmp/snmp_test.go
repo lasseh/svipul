@@ -156,6 +156,16 @@ var agentVars = []gosnmp.SnmpPDU{
 	{Name: ".1.3.6.1.2.1.25.6.3.1.5.32", Value: []byte{0x07, 0xe7, 8, 7, 15, 30, 56, 0, '+', 2, 0}}, // hrSWInstalledDate
 }
 
+// captureLog gives what is logged from here to the end of the test.
+func captureLog(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	var logged bytes.Buffer
+	was := log.Writer()
+	log.SetOutput(&logged)
+	t.Cleanup(func() { log.SetOutput(was) })
+	return &logged
+}
+
 // run carries out an order given the way it comes off the queue.
 func run(t *testing.T, e *snmp.Engine, order string) (*skogul.Metric, error) {
 	t.Helper()
@@ -325,11 +335,7 @@ func TestRunFails(t *testing.T) {
 // the names are not there. A failed order is requeued, and that asks the
 // device again for nothing (G5).
 func TestElementsMatchNothing(t *testing.T) {
-	var logged bytes.Buffer
-	was := log.Writer()
-	log.SetOutput(&logged)
-	t.Cleanup(func() { log.SetOutput(was) })
-
+	logged := captureLog(t)
 	gets := 0
 	a := &fakeAgent{vars: agentVars, inGet: func() { gets++ }}
 	m, err := run(t, a.engine(),
@@ -545,9 +551,13 @@ func TestExampleOrders(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			logged := captureLog(t)
 			var o snmp.Order
 			if err := json.Unmarshal(b, &o); err != nil {
 				t.Errorf("unmarshal: %v", err)
+			}
+			if logged.Len() > 0 {
+				t.Errorf("reading it logged %q", logged)
 			}
 		})
 	}
@@ -560,6 +570,37 @@ func TestOrderRejectsNoMode(t *testing.T) {
 	err := json.Unmarshal([]byte(`{"target": "vm-lol1", "oids": ["sysName.0"]}`), &o)
 	if err == nil || !strings.Contains(err.Error(), `"vm-lol1" has no mode`) {
 		t.Errorf("error is %v, want one that names the target and the missing mode", err)
+	}
+}
+
+// Elements filter nothing but a GetElements order. A walk with elements gave
+// the whole table (D21).
+func TestOrderRejectsElementsWithoutAUse(t *testing.T) {
+	for _, mode := range []string{"Walk", "Get", "BuildMap", "ClearMap"} {
+		var o snmp.Order
+		err := json.Unmarshal([]byte(`{"target": "vm-lol1", "mode": "`+mode+`", "oids": ["ifTable"], "elements": ["^ge-"]}`), &o)
+		if err == nil || !strings.Contains(err.Error(), `"vm-lol1" has elements`) {
+			t.Errorf("%s: error is %v, want one that names the target and the elements", mode, err)
+		}
+	}
+	_, _, err := (&fakeAgent{}).engine().Run(snmp.Order{Target: "vm-lol1", Mode: snmp.Walk, Elements: []string{"."}})
+	if err == nil || !strings.Contains(err.Error(), "has elements") {
+		t.Errorf("error is %v from Run, want one about the elements", err)
+	}
+}
+
+// An order with a field we do not know runs, and the log names the field.
+func TestOrderLogsUnknownField(t *testing.T) {
+	logged := captureLog(t)
+	var o snmp.Order
+	if err := json.Unmarshal([]byte(`{"target": "vm-lol1", "mode": "Get", "oids": ["sysName.0"], "comunity": "x"}`), &o); err != nil {
+		t.Fatal(err)
+	}
+	if o.Mode != snmp.Get || len(o.Oids) != 1 {
+		t.Errorf("the rest of the order was not read: %+v", o)
+	}
+	if got := logged.String(); !strings.Contains(got, `"vm-lol1"`) || !strings.Contains(got, `"comunity"`) {
+		t.Errorf("log is %q, want the target and the field", got)
 	}
 }
 

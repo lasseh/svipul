@@ -128,7 +128,27 @@ All possible fields in an order are::
 	ID        string   `json:",omitempty"`
 	Result    ResolveM // Auto (default) = resolve based on input, OID = leave OIDs unresolved, Resolve = try to resolve
 
-Target, Oids and Community is considered sufficiently explained above.
+Target and Community is considered sufficiently explained above.
+
+An OID is a number or a name from the loaded MIBs, and names are case
+sensitive. Get asks for exactly what is given, so the OID needs its index:
+``sysName.0`` for something there is one of, ``ifHCInOctets.10`` for a row
+of a table. Without it (``sysName``) there is no such value on the device,
+and the result is empty. For GetElements it is the other way around: give
+the column (``ifHCInOctets``), and the worker adds the index.
+
+A field that is not in this list is ignored, and the worker logs its name:
+an order with ``comunity`` is run with the default community.
+
+A device can only have one order running at a time. An order for a target
+that is busy does not wait for it. It fails, and is tried once more like
+any other failed order. Two orders for one device posted at the same time
+can therefore cost you one of them: put what you want in one order, or
+spread them out.
+
+Always use the same target for the same device. The worker goes by the
+text: it takes ``sw1`` and ``sw1.example.com`` for two devices, polls them
+at the same time and keeps a map for each.
 
 A target is a name or an address. A name that has both an IPv6 and an IPv4
 address is asked over IPv6 first, once, with a timeout of 3 seconds. If
@@ -192,7 +212,7 @@ GET
 Parameters used: `Target`, `Oids`, `Mode`, `Community`, `Result`, `ID`
 
 Typically used to fetch data that is not part of a table. E.g.:
-``sysName``, ``sysUptime``, etc.
+``sysName.0``, ``sysUpTime.0``, etc.
 
 Example::
 
@@ -292,7 +312,8 @@ Result::
 Walk
 ----
 
-Parameters used: `Target`, `Oids`, `Mode`, `Community`, `Result`, `ID`
+Parameters used: `Target`, `Oids`, `Mode`, `Community`, `Result`, `ID`,
+`Key`
 
 Does a bulkwalk, which is generally slow. Typical use case: Discovery,
 one-offs.
@@ -300,6 +321,10 @@ one-offs.
 A walk gives what is below each OID in the order, also when no loaded MIB
 covers the OID. An index on a column or a scalar is ignored: ``ifName.501``
 walks all of ``ifName``.
+
+With a ``Key`` the rows are named by that column, as in GetElements, and
+not by their index. Get does the same with a ``Key``. A walk with ``Elements`` is refused: it gives all there
+is, so they would do nothing.
 
 Example::
 
@@ -496,7 +521,6 @@ An other example, using ``hrSWInstalledTable``::
                 "target": "vm-lol2",
                 "mode": "GetElements",
                 "oids": [ "hrSWInstalledIndex", "hrSWInstalledName", "hrSWInstalledID","hrSWInstalledType", "hrSWInstalledDate" ],
-                "ooids": [ "hrSWInstalledName", "hrSWInstalledDate" ],
                 "key": "hrSWInstalledName",
                 "elements": [".*chrom.*"]
         }
