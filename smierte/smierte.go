@@ -102,7 +102,7 @@ func Init(inmodules, paths []string) error {
 // Lookup looks up an oid, either a name (sysName, sysName.0) or numbers,
 // with or without a leading dot. Numbers that are not in the loaded MIBs
 // give the nearest parent that is, and fail if none is: gomib has no
-// node for ccitt (0) or joint-iso-ccitt (2).
+// node for joint-iso-ccitt (2).
 //
 // There is no cache in front of gomib. A lookup is well under a
 // microsecond (BenchmarkLookup), nothing next to an SNMP round trip, and

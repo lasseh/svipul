@@ -93,6 +93,16 @@ func TestIndex(t *testing.T) {
 	}
 }
 
+// gomib has no node for joint-iso-ccitt (2), and answers with the root of
+// everything, which has no name and no OID.
+func TestLookupWithoutAnyParent(t *testing.T) {
+	for _, oid := range []string{".2.16.578", "2.16.578", ".2"} {
+		if n, err := smierte.Lookup(oid); err == nil {
+			t.Errorf("Lookup(%q) gave %q, want an error", oid, n.WalkFrom())
+		}
+	}
+}
+
 // A walk must not start higher up than what was asked for, and an index
 // on a column or scalar has never narrowed a walk.
 func TestWalkFrom(t *testing.T) {

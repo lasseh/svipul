@@ -352,9 +352,9 @@ Codes are not reused. Fixed, and gone from the list:
   `IpV4orV6Addr`, which no bundled MIB has, is gone. A value whose Go type
   does not fit the MIB is passed on as it came for every type, not only
   BITS; a NULL is null, where an enum or an OCTET STRING made a blank or
-  `<nil>` of it. gomib has no `ccitt` (0) or `joint-iso-ccitt` (2), so an
-  order for an OID below those that no loaded MIB covers, 2.5.4.3 say,
-  fails where gosmi gave the bare root. A MIB path that is a file fails
+  `<nil>` of it. gomib has no `joint-iso-ccitt` (2), so an order for an
+  OID below it that no loaded MIB covers, 2.5.4.3 say, fails where gosmi
+  gave the bare root. A MIB path that is a file fails
   the start; one that does not exist is skipped, as before. Lookups take
   no lock: gomib does not change its MIBs after the load, and
   `TestLookupConcurrent` decodes as well as looks up under the race
