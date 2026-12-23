@@ -130,6 +130,35 @@ func TestBuildOMapWithoutAMIB(t *testing.T) {
 	}
 }
 
+func TestCheck(t *testing.T) {
+	m, err := BuildOMap(&fakeWalker{names: []string{ge0, ge1 + "\x00"}}, "ifName")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const ifName, ifDescr = ".1.3.6.1.2.1.31.1.1.1.1", ".1.3.6.1.2.1.2.2.1.2"
+	tests := []struct {
+		name  string
+		oid   string
+		value any
+		stale bool
+	}{
+		{"the same name", ifName + ".1", []byte(ge0), false},
+		{"the same name, with the NUL the map left out", ifName + ".2", []byte(ge1 + "\x00"), false},
+		{"another name", ifName + ".1", []byte(ge1), true},
+		{"an index the map does not have", ifName + ".3", []byte(ge1), false},
+		{"another column", ifDescr + ".1", []byte("uplink"), false},
+		{"no value to compare", ifName + ".1", nil, false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			err := m.Check(gosnmp.SnmpPDU{Name: tc.oid, Value: tc.value})
+			if errors.Is(err, ErrStale) != tc.stale {
+				t.Errorf("Check = %v, want stale: %v", err, tc.stale)
+			}
+		})
+	}
+}
+
 func TestIndexes(t *testing.T) {
 	w := &fakeWalker{names: []string{ge0, ge1, "xe-0/1/0", "lo0"}}
 	m, err := BuildOMap(w, "ifName")

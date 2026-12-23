@@ -26,6 +26,7 @@
 package omap
 
 import (
+	"errors"
 	"fmt"
 	"regexp"
 	"strings"
@@ -179,19 +180,43 @@ func (m *OMap) index(pdu gosnmp.SnmpPDU) (string, bool) {
 	return strings.CutPrefix(pdu.Name, "."+m.Oid.WalkFrom()+".")
 }
 
+// elementName is a value of the key column as the name of an element, and
+// whether it can be one.
+func elementName(value any) (string, bool) {
+	switch v := value.(type) {
+	case string:
+		return v, true
+	case []byte:
+		// The NUL that ends a C string is not part of the name.
+		return strings.TrimRight(string(v), "\x00"), true
+	}
+	return "", false
+}
+
+// ErrStale is in the error Check gives for a map that no longer fits the
+// device.
+var ErrStale = errors.New("the map is out of date")
+
+// Check compares pdu with the map. If it is a value of the key column and
+// its index had another name when the map was built, the device has given
+// its rows new indexes, and every name in the map is in doubt.
+func (m *OMap) Check(pdu gosnmp.SnmpPDU) error {
+	idx, _ := m.index(pdu)
+	was, known := m.idxToName[idx]
+	is, ok := elementName(pdu.Value)
+	if !known || !ok || is == was {
+		return nil
+	}
+	return fmt.Errorf("%w: index %s was %q and is %q", ErrStale, idx, was, is)
+}
+
 func (m *OMap) walkCB(pdu gosnmp.SnmpPDU) error {
 	idx, ok := m.index(pdu)
 	if !ok {
 		return fmt.Errorf("%s is not in the key column %s", pdu.Name, m.Oid.Key)
 	}
-	var ifN string
-	switch v := pdu.Value.(type) {
-	case string:
-		ifN = v
-	case []byte:
-		// The NUL that ends a C string is not part of the name.
-		ifN = strings.TrimRight(string(v), "\x00")
-	default:
+	ifN, ok := elementName(pdu.Value)
+	if !ok {
 		return fmt.Errorf("key column %s has a non-string value at %s: %T", m.Oid.Key, pdu.Name, pdu.Value)
 	}
 	m.idxToName[idx] = ifN

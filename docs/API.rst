@@ -474,6 +474,13 @@ nothing matched and sends no result. The names are those of the cached
 map, so a name newer than the map is not matched until the map is built
 again (see BuildMap and ClearMap below).
 
+A device can give its rows new indexes, after a reboot say, and the map is
+then wrong. Have the key itself among the ``oids``, as ``ifName`` in the
+example. The worker compares it with the map. If a name has moved, the order
+fails, nothing is sent, and the one retry builds a new map. Without the key
+in the order there is nothing to compare, and values can come out under the
+name of another element until the map is built again.
+
 An other example, using ``hrSWInstalledTable``::
 
         {

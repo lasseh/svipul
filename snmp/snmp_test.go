@@ -26,12 +26,14 @@ package snmp_test
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"log"
 	"net/netip"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -39,6 +41,7 @@ import (
 	"github.com/lasseh/svipul"
 	"github.com/telenornms/skogul"
 
+	"github.com/lasseh/svipul/omap"
 	"github.com/lasseh/svipul/smierte"
 	"github.com/lasseh/svipul/snmp"
 )
@@ -393,6 +396,62 @@ func TestMapOrders(t *testing.T) {
 	// ClearMap has nothing to ask the target.
 	if a.sessions != len(steps)-1 {
 		t.Errorf("%d sessions opened, want %d", a.sessions, len(steps)-1)
+	}
+}
+
+// swapped is what the agent has once lo and enp1s0 have traded indexes.
+func swapped() []gosnmp.SnmpPDU {
+	vars := slices.Clone(agentVars)
+	for i, v := range vars {
+		switch v.Name {
+		case ".1.3.6.1.2.1.31.1.1.1.1.1":
+			vars[i].Value = []byte("enp1s0")
+		case ".1.3.6.1.2.1.31.1.1.1.1.2":
+			vars[i].Value = []byte("lo")
+		}
+	}
+	return vars
+}
+
+// A device that numbers its interfaces anew gives another interface's
+// counters under the old index. An order that asks for the key column shows
+// that: it fails, so nothing is sent under the wrong name, and the map is
+// dropped, so its second run gets it right (D19).
+func TestInterfacesRenumbered(t *testing.T) {
+	const order = `{"target": "vm-lol2", "mode": "GetElements", "oids": ["ifName", "ifHCInOctets"], "elements": ["^enp1s0$"]%s}`
+	for name, tc := range map[string]struct{ result, want string }{
+		"by name": {"", `{"enp1s0": {"ifName": "enp1s0", "ifHCInOctets": 2990}}`},
+		"by OID":  {`, "result": "OID"`, `{".1.3.6.1.2.1.31.1.1.1.1.1": "enp1s0", ".1.3.6.1.2.1.31.1.1.1.6.1": 2990}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a := &fakeAgent{vars: agentVars}
+			e := a.engine()
+			if _, err := run(t, e, fmt.Sprintf(order, tc.result)); err != nil {
+				t.Fatal(err)
+			}
+			a.vars = swapped()
+			m, err := run(t, e, fmt.Sprintf(order, tc.result))
+			if !errors.Is(err, omap.ErrStale) || !strings.Contains(err.Error(), `index 2 was "enp1s0" and is "lo"`) {
+				t.Errorf("error is %v, want one that says which name moved", err)
+			}
+			if m != nil {
+				t.Errorf("got a result with the wrong interface in it: %v", m.Data)
+			}
+			m, err = run(t, e, fmt.Sprintf(order, tc.result))
+			if err != nil {
+				t.Fatalf("the second run failed: %v", err)
+			}
+			got, err := json.Marshal(m.Data)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !sameJSON(t, got, []byte(tc.want)) {
+				t.Errorf("the second run gave %s, want %s", got, tc.want)
+			}
+			if a.walks != 2 {
+				t.Errorf("%d walks, want 2: one for each map", a.walks)
+			}
+		})
 	}
 }
 

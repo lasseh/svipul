@@ -29,6 +29,7 @@ package snmp
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/netip"
 	"strings"
@@ -201,6 +202,11 @@ func (e *Engine) Run(o Order) (*skogul.Metric, error) { //nolint:gocritic // hug
 	default:
 		return nil, fmt.Errorf("unsupported mode")
 	}
+	// The values so far may be under the wrong name, so none are sent. The
+	// queue runs a failed order once more, and that run builds the map anew.
+	if errors.Is(err, omap.ErrStale) {
+		e.maps.Clear(o.Target, o.Key)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("snmp get/walk failed: %w", err)
 	}
@@ -211,6 +217,11 @@ func (e *Engine) Run(o Order) (*skogul.Metric, error) { //nolint:gocritic // hug
 // some sort. It looks the PDU up once, and stores the decoded value under
 // the name and element that gave.
 func (t *task) bwCB(pdu gosnmp.SnmpPDU) error {
+	if t.OMap != nil {
+		if err := t.OMap.Check(pdu); err != nil {
+			return err
+		}
+	}
 	n, err := smierte.Lookup(pdu.Name)
 	if err != nil {
 		svipul.Logf("PDU/Node lookup failed during callback: %v", err)
