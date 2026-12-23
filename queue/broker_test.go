@@ -42,7 +42,8 @@ type rabbit struct {
 	// When they are answered the connection is lost, except for the last.
 	orders [][]string
 	// answer is what a published order is met with: ack, nack, return (no
-	// such queue), refuse (no access) or nothing at all.
+	// such queue), refuse (no access) or nothing at all. With stall the
+	// broker stops reading before it has all of the order.
 	answer string
 }
 
@@ -137,6 +138,10 @@ func (r *rabbit) serve(conn net.Conn) {
 		kind, channel, size := head.u8(), head.u16(), head.u32()
 		f := make(fields, size+1)
 		if _, err := io.ReadFull(conn, f); err != nil {
+			return
+		}
+		if kind == frameHeader && r.answer == "stall" {
+			time.Sleep(3 * time.Second)
 			return
 		}
 		switch kind {

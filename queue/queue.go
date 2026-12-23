@@ -166,6 +166,9 @@ func (q *Queue) Publish(order []byte, ttl time.Duration) error {
 	// seconds.
 	ctx, cancel := context.WithTimeout(context.Background(), publishTimeout)
 	defer cancel()
+	// The library looks at ctx before it writes and not after, so a write
+	// that the broker does not read is ended by closing the connection.
+	stalled := time.AfterFunc(publishTimeout, func() { _ = q.conn.CloseDeadline(time.Now()) })
 	sent, err := q.ch.PublishWithDeferredConfirmWithContext(ctx,
 		"",    // exchange
 		Name,  // routing key
@@ -177,6 +180,7 @@ func (q *Queue) Publish(order []byte, ttl time.Duration) error {
 			Expiration:  fmt.Sprintf("%d", ttl.Milliseconds()),
 			Body:        order,
 		})
+	stalled.Stop()
 	if err != nil {
 		return err
 	}
@@ -191,11 +195,13 @@ func (q *Queue) Publish(order []byte, ttl time.Duration) error {
 		return errors.New("the broker did not take the order")
 	}
 	select {
-	case r := <-q.returned:
-		return fmt.Errorf("the broker returned the order: %s", r.ReplyText)
+	case r, ok := <-q.returned:
+		if ok { // or the connection was lost after the order was taken
+			return fmt.Errorf("the broker returned the order: %s", r.ReplyText)
+		}
 	default:
-		return nil
 	}
+	return nil
 }
 
 // ErrNoRequeue is in every error that NoRequeue has marked.

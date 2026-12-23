@@ -170,7 +170,6 @@ func TestPublish(t *testing.T) {
 // not allowed to write to it got "Sent 76 bytes" and exit status 0.
 func TestPublishNotTaken(t *testing.T) {
 	was := publishTimeout
-	publishTimeout = 200 * time.Millisecond
 	t.Cleanup(func() { publishTimeout = was })
 	for answer, want := range map[string]string{
 		"nack":   "did not take the order",
@@ -179,6 +178,10 @@ func TestPublishNotTaken(t *testing.T) {
 		"":       "deadline exceeded",
 	} {
 		t.Run("answer "+answer, func(t *testing.T) {
+			publishTimeout = was
+			if answer == "" {
+				publishTimeout = 200 * time.Millisecond
+			}
 			r := rabbit{answer: answer}
 			r.start(t)
 			q, err := Open(r.url)
@@ -191,6 +194,28 @@ func TestPublishNotTaken(t *testing.T) {
 				t.Errorf("Publish error is %v, want one with %q", err, want)
 			}
 		})
+	}
+}
+
+// An order can be too big for what the network holds, and then the write
+// waits for the broker, not only the answer.
+func TestPublishStalled(t *testing.T) {
+	was := publishTimeout
+	publishTimeout = 200 * time.Millisecond
+	t.Cleanup(func() { publishTimeout = was })
+	r := rabbit{answer: "stall"}
+	r.start(t)
+	q, err := Open(r.url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q.Close()
+	start := time.Now()
+	if err := q.Publish(make([]byte, 64<<20), time.Second); err == nil {
+		t.Error("Publish worked with a broker that does not read")
+	}
+	if took := time.Since(start); took > 2*time.Second {
+		t.Errorf("Publish gave up after %v, want about %v", took, publishTimeout)
 	}
 }
 
