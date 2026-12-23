@@ -251,8 +251,8 @@ func (s *Session) BulkWalk(nodes []smierte.Node, cb func(pdu gosnmp.SnmpPDU) err
 			// Compared with what was asked for and not with the value
 			// before it: an agent may have a few rows out of order and
 			// still move forward.
-			if asked := oids[i%len(asked)]; !after(pdu.Name, asked) {
-				return fmt.Errorf("the agent does not move forward: %s does not come after %s", pdu.Name, asked)
+			if prev := oids[i%len(asked)]; !after(pdu.Name, prev) {
+				return fmt.Errorf("the agent does not move forward: %s does not come after %s", pdu.Name, prev)
 			}
 			c.last = pdu.Name
 			if err := cb(pdu); err != nil {
