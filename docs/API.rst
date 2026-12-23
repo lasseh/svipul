@@ -169,12 +169,13 @@ available as tags, and the rest is data.
 
 An OCTET STRING is sent as text or as hex. With a ``DISPLAY-HINT`` in the
 MIB it is printed as the hint says: ``36:e9:f1:4f:ab:45`` for
-``ifPhysAddress``. Without one it is sent as text when it reads as text,
-meaning valid UTF-8 where every character is printable or white space.
-Anything else is sent as hex bytes: ``lldpRemChassisId`` gives
+``ifPhysAddress``. NULs at the end of a hinted text are left out. Without
+a hint, or for an OID that no loaded MIB covers, it is sent as text when it
+reads as text, meaning valid UTF-8 where every character is printable or
+white space. Anything else is sent as hex bytes: ``lldpRemChassisId`` gives
 ``2C 6B F5 DA 22 C0``. Text with a control character in it, such as a
-trailing NUL, is hex too. Six printable bytes are sent as text even when
-they are a MAC address.
+trailing NUL, is hex too when there is no hint. Six printable bytes are
+sent as text even when they are a MAC address.
 
 GET
 ---
@@ -412,7 +413,9 @@ up to 50 OIDs each. It will build and cache a map of elements to indexes
 based on a key behind the scenes. If no key is provided "ifName" is assumed.
 
 The key column must hold strings (octet strings, IP addresses or OIDs). An
-order whose key names a numeric column, such as ``ifIndex``, fails.
+order whose key names a numeric column, such as ``ifIndex``, fails. The key
+can be a numeric OID that no loaded MIB covers. The device is asked for a
+new map with every order for as long as its key column is empty.
 
 Example::
 

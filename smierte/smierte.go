@@ -186,6 +186,10 @@ func (n *Node) WalkFrom() string {
 // or an OID, which gosnmp already gives in the form we send.
 func (n *Node) Value(v any) any {
 	if n.obj == nil || n.obj.Type() == nil {
+		// No MIB says what this is, so all there is to go by is the bytes.
+		if b, ok := v.([]byte); ok {
+			return textOrHex(b)
+		}
 		return v
 	}
 	switch n.obj.Type().EffectiveBase() {
@@ -200,20 +204,20 @@ func (n *Node) Value(v any) any {
 		}
 		if n.obj.EffectiveDisplayHint() != "" {
 			if s, ok := n.obj.FormatOctets(b, mib.HexLower); ok {
-				return s
+				// Only a hint for text leaves a NUL in: the one that
+				// ends a C string. It is no part of the text, and
+				// Postgres takes no string that has one (D20).
+				return strings.TrimRight(s, "\x00")
 			}
 			return hex(b) // a hint that does not fit an OCTET STRING
 		}
 		// Text such as hrSWInstalledName stays text. Other bytes, such
 		// as the MAC in lldpRemChassisId, get hex: as a string, JSON
 		// would turn them into U+FFFD (G19).
-		if text(b) {
-			return string(b)
-		}
-		if s, ok := address(n.obj.Type(), b); ok {
+		if s, ok := address(n.obj.Type(), b); ok && !text(b) {
 			return s
 		}
-		return hex(b)
+		return textOrHex(b)
 	default:
 		if i, ok := v.(int); ok {
 			if enums := n.obj.EffectiveEnums(); len(enums) > 0 {
@@ -224,11 +228,19 @@ func (n *Node) Value(v any) any {
 	return v
 }
 
+// maxBits is the most bytes bits gives names for. BITS are a few bytes in
+// every MIB. A name for each bit is about 130 times the size of the value,
+// and an agent can send a packet full of them.
+const maxBits = 64
+
 // bits gives the bytes in hex and the names of the bits that are set:
 // 80[pause(0)]. Bit 0 is the high bit of the first byte.
 func bits(b []byte, named []mib.NamedValue) string {
 	if len(b) == 0 {
 		return ""
+	}
+	if len(b) > maxBits {
+		return hex(b)
 	}
 	var set []string
 	for i := range 8 * len(b) {
@@ -269,6 +281,14 @@ func address(t *mib.Type, b []byte) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// textOrHex keeps text and gives anything else as hex.
+func textOrHex(b []byte) string {
+	if text(b) {
+		return string(b)
+	}
+	return hex(b)
 }
 
 // hex is bytes the way snmpwalk shows a Hex-STRING: 2C 6B F5 DA 22 C0.
