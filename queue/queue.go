@@ -68,10 +68,16 @@ var requeueDelay = func() time.Duration {
 	return time.Second*1 + time.Second*time.Duration(delayR)
 }
 
+// publishTimeout is how long the broker has to take an order. It is a
+// variable so the tests do not have to wait.
+var publishTimeout = 5 * time.Second
+
 // Queue is a connection to the broker, with the queue declared.
 type Queue struct {
-	conn *amqp.Connection
-	ch   *amqp.Channel
+	conn     *amqp.Connection
+	ch       *amqp.Channel
+	closed   chan *amqp.Error // why the broker closed the channel
+	returned chan amqp.Return // an order the broker had no queue for
 }
 
 // Address gives the host and port of a broker from its URL, for the log. The
@@ -120,7 +126,30 @@ func Open(broker string) (*Queue, error) {
 		conn.Close()
 		return nil, fmt.Errorf("can't declare queue: %w", err)
 	}
-	return &Queue{conn: conn, ch: ch}, nil
+	// Without this the broker says nothing about an order it refuses.
+	if err := ch.Confirm(false); err != nil {
+		conn.Close()
+		return nil, fmt.Errorf("can't ask for confirms: %w", err)
+	}
+	return &Queue{
+		conn:     conn,
+		ch:       ch,
+		closed:   ch.NotifyClose(make(chan *amqp.Error, 1)),
+		returned: ch.NotifyReturn(make(chan amqp.Return, 1)),
+	}, nil
+}
+
+// reason is why the broker closed the channel, or nil if it gave none. The
+// library reports it before it ends what was waiting for the channel.
+func (q *Queue) reason() error {
+	select {
+	case r := <-q.closed:
+		if r != nil {
+			return r
+		}
+	default:
+	}
+	return nil
 }
 
 // Close ends the connection to the broker.
@@ -129,17 +158,18 @@ func (q *Queue) Close() {
 	q.conn.Close()
 }
 
-// Publish posts one order. The order is not persistent, and it is gone
-// when ttl has passed whether a collector took it or not.
+// Publish posts one order and waits until the broker has put it on the
+// queue. The order is not persistent, and it is gone when ttl has passed
+// whether a collector took it or not.
 func (q *Queue) Publish(order []byte, ttl time.Duration) error {
-	// One timeout per publish: amqp091 honours the context, so
-	// a shared one would end every loop after 5 seconds.
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	// One timeout per publish: a shared one would end every loop after 5
+	// seconds.
+	ctx, cancel := context.WithTimeout(context.Background(), publishTimeout)
 	defer cancel()
-	return q.ch.PublishWithContext(ctx,
+	sent, err := q.ch.PublishWithDeferredConfirmWithContext(ctx,
 		"",    // exchange
 		Name,  // routing key
-		false, // mandatory
+		true,  // mandatory: hand it back if the queue is gone
 		false, // immediate
 		amqp.Publishing{
 			ContentType: "text/json",
@@ -147,6 +177,25 @@ func (q *Queue) Publish(order []byte, ttl time.Duration) error {
 			Expiration:  fmt.Sprintf("%d", ttl.Milliseconds()),
 			Body:        order,
 		})
+	if err != nil {
+		return err
+	}
+	taken, err := sent.WaitContext(ctx)
+	if err != nil {
+		return fmt.Errorf("no answer from the broker: %w", err)
+	}
+	if !taken {
+		if reason := q.reason(); reason != nil {
+			return reason
+		}
+		return errors.New("the broker did not take the order")
+	}
+	select {
+	case r := <-q.returned:
+		return fmt.Errorf("the broker returned the order: %s", r.ReplyText)
+	default:
+		return nil
+	}
 }
 
 // ErrNoRequeue is in every error that NoRequeue has marked.
@@ -250,7 +299,6 @@ func consume[T any](broker string, workers int, c chan<- job[T]) error {
 		return err
 	}
 	defer q.Close()
-	closed := q.ch.NotifyClose(make(chan *amqp.Error, 1))
 	err = q.ch.Qos(workers+1, 0, false)
 	if err != nil {
 		return fmt.Errorf("can't set qos: %w", err)
@@ -270,14 +318,10 @@ func consume[T any](broker string, workers int, c chan<- job[T]) error {
 	}
 	svipul.Logf("Listening for orders")
 	feed(msgs, c)
-	// The library reports the reason before it closes msgs. There is none
-	// when only the consumer was cancelled, as when the queue is deleted.
-	select {
-	case reason := <-closed:
-		if reason != nil {
-			return fmt.Errorf("lost the broker: %w", reason)
-		}
-	default:
+	// There is none when only the consumer was cancelled, as when the queue
+	// is deleted.
+	if reason := q.reason(); reason != nil {
+		return fmt.Errorf("lost the broker: %w", reason)
 	}
 	return errors.New("lost the broker: no more orders from the queue")
 }

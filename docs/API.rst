@@ -13,6 +13,10 @@ else that declares it has to declare it the same way, or RabbitMQ refuses
 the declaration. Only the queue is durable. Orders are not persistent: they
 are gone if the broker restarts, and they expire after their TTL.
 
+The broker does not tell you when it refuses an order, unless you ask. Turn
+on publisher confirms and set ``mandatory``, as ``svipul-addjob`` does, to
+hear of a user without write access and of a queue that is not there.
+
 A worker that loses the broker, or cannot reach it at start, tries again
 every 5 seconds until it is back. Orders it was running when the broker
 went away are redelivered if the broker still has them. Such an order runs

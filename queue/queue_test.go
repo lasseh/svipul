@@ -160,9 +160,38 @@ func TestPublish(t *testing.T) {
 			t.Error(err)
 		}
 	}
+	// The flag is mandatory: hand it back if there is no such queue.
 	r.want(t, declared,
-		`publish to "" svipul, flags 0b0 as text/json, ttl 30000: {"target": "x"}`,
-		`publish to "" svipul, flags 0b0 as text/json, ttl 30000: {"target": "y"}`)
+		`publish to "" svipul, flags 0b1 as text/json, ttl 30000: {"target": "x"}`,
+		`publish to "" svipul, flags 0b1 as text/json, ttl 30000: {"target": "y"}`)
+}
+
+// An order the broker did not put on the queue is an error. A user that is
+// not allowed to write to it got "Sent 76 bytes" and exit status 0.
+func TestPublishNotTaken(t *testing.T) {
+	was := publishTimeout
+	publishTimeout = 200 * time.Millisecond
+	t.Cleanup(func() { publishTimeout = was })
+	for answer, want := range map[string]string{
+		"nack":   "did not take the order",
+		"return": "NO_ROUTE",
+		"refuse": "ACCESS_REFUSED",
+		"":       "deadline exceeded",
+	} {
+		t.Run("answer "+answer, func(t *testing.T) {
+			r := rabbit{answer: answer}
+			r.start(t)
+			q, err := Open(r.url)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer q.Close()
+			err = q.Publish([]byte(`{}`), time.Second)
+			if err == nil || !strings.Contains(err.Error(), want) {
+				t.Errorf("Publish error is %v, want one with %q", err, want)
+			}
+		})
+	}
 }
 
 // Serve runs as many orders at a time as there are workers, has one more at
