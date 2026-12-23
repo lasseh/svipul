@@ -103,9 +103,11 @@ Everything lives in ``~/jt-lab`` on the server.
        docker exec -i jt-lab-timescaledb-1 psql -U postgres -d telemetry \
            -v ON_ERROR_STOP=1 < ~/svipul/docs/netlab-testing/junos-telemetry/snmp-interface.sql
 
-   ``CREATE ROLE svipul LOGIN PASSWORD '...' IN ROLE snmp_ingest``. Use
-   ``docker exec`` without ``-i`` for anything after it in the same
-   script; with ``-i`` it reads the rest of a heredoc.
+   ``CREATE ROLE svipul LOGIN PASSWORD '...' CONNECTION LIMIT 50 IN ROLE
+   snmp_ingest``. The limit is D22 in the ADR, and newer than the runs
+   below: they had none. Use ``docker exec`` without
+   ``-i`` for anything after it in the same script; with ``-i`` it reads
+   the rest of a heredoc.
 5. SNMP on lab 16 as in step 2 of ``../README.rst``, community
    ``svipul-lab``.
 6. Start RabbitMQ as in ``../README.rst``, then from ``~/svipul``::
@@ -307,15 +309,17 @@ None of this is done; it belongs to junos-telemetry.
    names differ.
 5. SNMP rows carry poll time, not device time as junos-telemetry's D4
    asks. With NTP on the devices this does not matter.
-6. A limit on the connections of svipul's role (D22 in the ADR)::
+6. The login ``svipul`` with the limit it gets in step 4 above (D22 in the
+   ADR). The collector's ``EnsureLogin`` makes logins without one, and
+   leaves one that is set alone, so if it makes this login::
 
        ALTER ROLE svipul CONNECTION LIMIT 50;
 
    svipul has up to ``Workers`` connections open when the database is
-   slow, and Postgres takes 100 in all unless it is told otherwise. Set
-   it below ``max_connections`` less what the others need. If it is lower
-   than ``Workers``, results over the limit are lost: the worker logs
-   ``send failed`` with ``too many connections for role``.
+   slow. Postgres takes 100, three of them for superusers, and the
+   collector, the API and Grafana are set to 28 in all. With ``Workers``
+   above the limit, results over it are lost when the database is slow:
+   the worker logs ``send failed`` with ``too many connections for role``.
 7. The checks under "Check on real hardware" below.
 
 ``../../examples/output-junos-telemetry/default.json`` is the output
