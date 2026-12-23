@@ -97,48 +97,72 @@ func (s *Session) Finalize() {
 	s.S.Conn.Close()
 }
 
-// Get uses SNMP Get to fetch precise OIDs. it will split it into
-// multiple requests if there are more nodes than max-oids.
+// maxOids is the most OIDs one request asks for (R8).
+const maxOids = 50
+
+// errTooBig is an agent that could not fit the answer in one packet.
+var errTooBig = errors.New("the answer is too big")
+
+// Get uses SNMP Get to fetch precise OIDs. It splits them into requests of
+// up to maxOids. If the agent says that an answer would be too big, it is
+// asked for half as many at a time from there on (D18).
 func (s *Session) Get(nodes []smierte.Node, cb func(pdu gosnmp.SnmpPDU) error) error {
 	if len(nodes) < 1 {
 		return fmt.Errorf("refusing to carry out GET for 0 nodes")
 	}
 	oids := make([]string, 0, len(nodes))
-	originals := make([]string, 0, len(nodes))
 	for _, a := range nodes {
 		on := a.Numeric
 		if a.Qualified != "" {
 			on = a.Qualified
 		}
-		numeric := fmt.Sprintf(".%s", on)
-		oids = append(oids, numeric)
-		originals = append(originals, numeric)
+		oids = append(oids, "."+on)
 	}
-	if len(oids) < 1 || oids[0] == "." || originals[0] == "." {
+	if oids[0] == "." {
 		return fmt.Errorf("corrupt oid-lookup, probably a bug. oids[0] is blank: nodes: %#v", nodes)
 	}
 	runs := 0
-	for i := 0; i < len(oids); i += 50 {
-		end := min(i+50, len(oids))
-		err := s.get(oids[i:end], cb)
+	for size := maxOids; len(oids) > 0; runs++ {
+		n := min(size, len(oids))
+		err := s.get(oids[:n], cb)
+		if errors.Is(err, errTooBig) {
+			size = n / 2
+			svipul.Debugf("%s: answer to a GET for %d oids is too big, asking for %d", s.Target, n, size)
+			continue
+		}
 		if err != nil {
 			return fmt.Errorf("oid get failed: %w", err)
 		}
-		runs++
+		oids = oids[n:]
 	}
-	svipul.Debugf("run for %d oids finished in %d iterations", len(oids), runs)
+	svipul.Debugf("run for %d oids finished in %d iterations", len(nodes), runs)
 	return nil
 }
 
+// responseError is the error an agent answered a request for oids with, and
+// the OID it is about when the agent tells.
+func responseError(r *gosnmp.SnmpPacket, oids []string) error {
+	i := int(r.ErrorIndex)
+	if len(oids) == 1 {
+		i = 1
+	}
+	if i < 1 || i > len(oids) {
+		return fmt.Errorf("response error: %s", r.Error)
+	}
+	return fmt.Errorf("response error: %s at %s", r.Error, oids[i-1])
+}
+
 func (s *Session) get(oids []string, cb func(pdu gosnmp.SnmpPDU) error) error {
-	originals := oids
 	result, err := s.S.Get(oids)
 	if err != nil {
 		return fmt.Errorf("Get failed: %w", s.unanswered(err))
 	}
 	s.heard()
+	if result.Error == gosnmp.TooBig && len(oids) > 1 {
+		return errTooBig
+	}
 	if result.Error != gosnmp.NoError {
-		return fmt.Errorf("response error: %s", result.Error)
+		return responseError(result, oids)
 	}
 	for _, pdu := range result.Variables {
 		if pdu.Type == gosnmp.EndOfMibView {
@@ -148,7 +172,7 @@ func (s *Session) get(oids []string, cb func(pdu gosnmp.SnmpPDU) error) error {
 			continue
 		}
 		found := false
-		for _, o := range originals {
+		for _, o := range oids {
 			if strings.HasPrefix(pdu.Name, o) {
 				found = true
 				break

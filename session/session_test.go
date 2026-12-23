@@ -296,3 +296,57 @@ func TestErrNoAnswer(t *testing.T) {
 		})
 	}
 }
+
+// An agent that cannot fit the answer in one packet is asked for less, and
+// the rest of the order starts from what it could take (D18).
+func TestGetTooBig(t *testing.T) {
+	a := table(4, 30)
+	a.answer = func(req *gosnmp.SnmpPacket) *gosnmp.SnmpPacket {
+		if len(req.Variables) > 20 {
+			return &gosnmp.SnmpPacket{Error: gosnmp.TooBig}
+		}
+		return a.reply(req)
+	}
+	s := a.session(t, false)
+	got, cb := collect()
+	if err := s.Get(a.instances(), cb); err != nil {
+		t.Fatal(err)
+	}
+	wantOnce(t, got, a.oids)
+	if want := []int{50, 25, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12}; !slices.Equal(a.requests(), want) {
+		t.Errorf("OIDs per request: %v, want %v", a.requests(), want)
+	}
+}
+
+// An error the agent answers with fails the order and says which OID it is
+// about.
+func TestGetErrorNamesTheOID(t *testing.T) {
+	tests := []struct {
+		name  string
+		err   gosnmp.SNMPError
+		index uint8
+		oids  int
+		want  string
+	}{
+		{"index given", gosnmp.GenErr, 3, 5, "GenErr at ." + ifEntry + ".1.3"},
+		{"no index", gosnmp.GenErr, 0, 5, "GenErr"},
+		{"index past the end", gosnmp.GenErr, 6, 5, "GenErr"},
+		{"too big, and nothing left to split", gosnmp.TooBig, 0, 1, "TooBig at ." + ifEntry + ".1.1"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			a := table(1, tc.oids)
+			a.answer = func(*gosnmp.SnmpPacket) *gosnmp.SnmpPacket {
+				return &gosnmp.SnmpPacket{Error: tc.err, ErrorIndex: tc.index}
+			}
+			_, cb := collect()
+			err := a.session(t, false).Get(a.instances(), cb)
+			if err == nil || !strings.HasSuffix(err.Error(), "response error: "+tc.want) {
+				t.Errorf("error is %v, want one that ends in %q", err, tc.want)
+			}
+			if n := len(a.requests()); n != 1 {
+				t.Errorf("%d requests sent, want 1", n)
+			}
+		})
+	}
+}

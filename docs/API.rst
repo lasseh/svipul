@@ -212,6 +212,10 @@ Result::
           ]
         }
 
+One request asks for up to 50 OIDs, and an order with more is split. A
+device that says that the answer would be too big (``tooBig``) is asked for
+half as many at a time for the rest of the order.
+
 This polls `vm-lol1` for ``sysName.0``. Fully numeric OIDs can also be
 used::
 
