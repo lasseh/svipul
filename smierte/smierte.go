@@ -68,9 +68,8 @@ var numericOID = regexp.MustCompile("^[0-9.]+$")
 //
 // The paths are searched first, in order, then the places net-snmp and
 // libsmi keep MIBs and SMIPATH. A path that does not exist is skipped, as
-// gosmi did: of the two defaults, mibs/modules is relative to where the
-// worker was started, and only an installed worker has
-// /usr/share/svipul/mibs.
+// gosmi did: of the defaults, mibs/modules is relative to where the worker was
+// started, and the others are there only when it is installed.
 func Init(inmodules, paths []string) error {
 	var sources []gomib.Source
 	for _, path := range paths {

@@ -41,10 +41,13 @@ install: binaries man
 	@install -D -m 0755 svipul-addjob ${DESTDIR}${PREFIX}/bin/svipul-addjob
 	@install -D -m 0644 svipul-snmp.1 ${DESTDIR}${PREFIX}/share/man/man1/svipul-snmp.1
 	@install -D -m 0644 svipul-addjob.1 ${DESTDIR}${PREFIX}/share/man/man1/svipul-addjob.1
-	@install -D -m 0644 docs/examples/output/default.json ${DESTDIR}/etc/svipul/output.d/default.json
-	@install -D -m 0644 docs/examples/snmp.toml ${DESTDIR}/etc/svipul/snmp.toml
+	@# A config that is there already is somebody's. snmp.toml holds the
+	@# broker's password.
+	@test -e ${DESTDIR}/etc/svipul/output.d/default.json || install -D -m 0644 docs/examples/output/default.json ${DESTDIR}/etc/svipul/output.d/default.json
+	@test -e ${DESTDIR}/etc/svipul/snmp.toml || install -D -m 0640 docs/examples/snmp.toml ${DESTDIR}/etc/svipul/snmp.toml
 	@install -D -m 0644 mibs/modules/* -t ${DESTDIR}${PREFIX}/share/svipul/mibs/
 	@install -D -m 0644 build/svipul-snmp.service ${DESTDIR}${PREFIX}/lib/systemd/system/svipul-snmp.service
+	@sed -i 's|^ExecStart=/usr/|ExecStart=${PREFIX}/|' ${DESTDIR}${PREFIX}/lib/systemd/system/svipul-snmp.service
 	@cd docs; \
 	find . -type f -exec install -D -m 0644 {} ${DESTDIR}${DOCDIR}/{} \;
 	@install -D -m 0644 README.rst LICENSE -t ${DESTDIR}${DOCDIR}/

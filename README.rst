@@ -33,9 +33,9 @@ Testing
 Install go, make and RabbitMQ. The ``go`` line in ``go.mod`` is the oldest
 Go that builds this; Go 1.21 or newer downloads that version on its own.
 
-Run ``make`` (or ``make install``).
+Run ``make``.
 
-Start rabbitmq, and ``./svipul-snmp``.
+Start rabbitmq, and ``./svipul-snmp -f docs/examples/testing.toml``.
 
 Test stuff with ``./svipul-addjob -f docs/examples/testing.toml
 docs/examples/orders/...`` (or make your own order). It takes the broker
@@ -57,8 +57,18 @@ tree, for hosts without rpm, both for x86_64. Both put the MIBs in
 ``/usr/share/svipul/mibs``, the configs in ``/etc/svipul`` and the unit
 ``svipul-snmp.service`` in ``/usr/lib/systemd/system``. The unit runs as
 user ``svipul``. The RPM creates it and makes ``/etc/svipul/snmp.toml``,
-which holds the broker's password, ``0640 root:svipul``. A tarball
-install does both itself.
+which holds the broker's password, ``0640 root:svipul``. After a tarball
+or ``make install`` you do both yourself, as root, before you start the
+unit::
+
+        useradd -r -U -d /var/lib/svipul -s /usr/sbin/nologin svipul
+        chgrp svipul /etc/svipul/snmp.toml
+        systemctl daemon-reload
+
+A tarball replaces what is in ``/etc/svipul`` with the examples, so leave
+that out when you upgrade: ``tar -C / --exclude=./etc -xzf svipul-....tar.gz``.
+``make install`` leaves configs that are there alone. It installs under
+``/usr/local`` unless you set ``PREFIX``.
 
 To make one:
 

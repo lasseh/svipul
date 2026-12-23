@@ -13,7 +13,7 @@
 Debug=true
 
 # MibPaths         []string, list of paths where to look for mibs.
-# MibPaths=["mibs/modules", "/usr/share/svipul/mibs"]
+# MibPaths=["mibs/modules", "/usr/share/svipul/mibs", "/usr/local/share/svipul/mibs"]
 
 # MibModules       []string, list of individual modules to load
 # MibModules = ["LONG LIST OF DEFAULT MIBS"]

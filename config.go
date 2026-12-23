@@ -48,8 +48,9 @@ var Config = conf{
 	DefaultCommunity: "public",
 	Workers:          10,
 	Debug:            false,
-	// The checkout's copy, then where `make install PREFIX=/usr` puts it.
-	MibPaths:     []string{"mibs/modules", "/usr/share/svipul/mibs"},
+	// The checkout's copy, then where the packages and a plain `make
+	// install` put it.
+	MibPaths:     []string{"mibs/modules", "/usr/share/svipul/mibs", "/usr/local/share/svipul/mibs"},
 	MaxMapAge:    time.Second * 3600,
 	IPv6First:    true,
 	Broker:       "amqp://guest:guest@localhost:5672/",

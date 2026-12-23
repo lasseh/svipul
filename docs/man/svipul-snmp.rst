@@ -50,9 +50,9 @@ FILES
         the Skogul configuration the results leave through
         (``OutputConfig``)
 
-/usr/share/svipul/mibs/
+/usr/share/svipul/mibs/, /usr/local/share/svipul/mibs/
         the MIB modules. ``mibs/modules`` below the working directory is
-        looked in first (``MibPaths``), and after both the directories
+        looked in first (``MibPaths``), and after these the directories
         net-snmp and libsmi read MIBs from
 
 SEE ALSO
