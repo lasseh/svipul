@@ -51,6 +51,7 @@ type task struct {
 	OMap   *omap.OMap    // Engine populates uniquely for each target
 	Metric skogul.Metric // New metric for each run.
 	Result ResolveM
+	got    int // values received
 }
 
 // Engine is semi-global state for SNMP, including the cache of OMaps. All
@@ -92,26 +93,29 @@ func (e *Engine) connect(target, community string, once bool) (Session, error) {
 // ClearMap have no result: for them the metric is nil. The same holds for
 // a GetElements order whose elements match nothing.
 //
+// A Get or GetElements order can ask for values the target does not have.
+// That is no failure. The string says how many are missing, for the log.
+//
 // TODO: This needs to be split up and possibly refactored. It's a bit of a
 // beast.
-func (e *Engine) Run(o Order) (*skogul.Metric, error) { //nolint:gocritic // hugeParam: by value, Run defaults o.Key on its own copy
+func (e *Engine) Run(o Order) (*skogul.Metric, string, error) { //nolint:gocritic // hugeParam: by value, Run defaults o.Key on its own copy
 	if o.Mode == 0 {
-		return nil, fmt.Errorf("order for %q has no mode", o.Target)
+		return nil, "", fmt.Errorf("order for %q has no mode", o.Target)
 	}
 	host, err := inventory.LockHost(o.Target)
 	if err != nil {
-		return nil, fmt.Errorf("unable to acquire host lock: %w", err)
+		return nil, "", fmt.Errorf("unable to acquire host lock: %w", err)
 	}
 	defer host.Unlock()
 	if o.Mode == ClearMap {
 		e.maps.Clear(o.Target, o.Key)
 		e.forgetSilent6(o.Target)
-		return nil, nil
+		return nil, "", nil
 	}
 	// Without this the order would end as a GET for 0 nodes. It also
 	// means the GetElements case below always has a map.
 	if o.Mode == GetElements && len(o.Elements) == 0 {
-		return nil, fmt.Errorf("GetElements order without elements")
+		return nil, "", fmt.Errorf("GetElements order without elements")
 	}
 	if o.Key == "" && (len(o.Elements) > 0 || o.Mode == BuildMap) {
 		svipul.Debugf("a map is needed, but no key provided. Assuming %s", omap.DefaultKey)
@@ -124,7 +128,7 @@ func (e *Engine) Run(o Order) (*skogul.Metric, error) { //nolint:gocritic // hug
 	}
 	sess, err := e.open(o.Target, community)
 	if err != nil {
-		return nil, fmt.Errorf("session creation failed: %w", err)
+		return nil, "", fmt.Errorf("session creation failed: %w", err)
 	}
 	defer sess.Finalize()
 	svipul.Debugf("%s - starting run", o.Target)
@@ -132,14 +136,14 @@ func (e *Engine) Run(o Order) (*skogul.Metric, error) { //nolint:gocritic // hug
 	if o.Mode == BuildMap {
 		e.maps.Clear(o.Target, o.Key)
 		_, err = e.maps.Get(o.Target, o.Key, sess)
-		return nil, err
+		return nil, "", err
 	}
 
 	t := task{}
 	if o.Key != "" {
 		t.OMap, err = e.maps.Get(o.Target, o.Key, sess)
 		if err != nil {
-			return nil, err
+			return nil, "", err
 		}
 	}
 
@@ -148,7 +152,7 @@ func (e *Engine) Run(o Order) (*skogul.Metric, error) { //nolint:gocritic // hug
 	for _, arg := range o.Oids {
 		nym, err := smierte.Lookup(arg)
 		if err != nil {
-			return nil, fmt.Errorf("unable to look up oid: %w", err)
+			return nil, "", fmt.Errorf("unable to look up oid: %w", err)
 		}
 		m = append(m, nym)
 		if nym.Lookedup {
@@ -165,7 +169,7 @@ func (e *Engine) Run(o Order) (*skogul.Metric, error) { //nolint:gocritic // hug
 		t.Result = o.Result
 	}
 	if len(m) < 1 {
-		return nil, fmt.Errorf("trying to start rul with 0 oids?")
+		return nil, "", fmt.Errorf("trying to start rul with 0 oids?")
 	}
 	t.Metric.Metadata = make(map[string]any)
 	t.Metric.Metadata["target"] = o.Target
@@ -173,18 +177,19 @@ func (e *Engine) Run(o Order) (*skogul.Metric, error) { //nolint:gocritic // hug
 		t.Metric.Metadata["id"] = o.ID
 	}
 	t.Metric.Data = make(map[string]any)
+	asked := 0 // values, when the order says how many
 	switch o.Mode {
 	case GetElements:
 		var idxs []string
 		idxs, err = t.OMap.Indexes(o.Elements)
 		if err != nil {
-			return nil, err
+			return nil, "", err
 		}
 		// Nothing is wrong with the device: the map was read and the names
 		// are not there. Failing the order would only ask it again (G5).
 		if len(idxs) == 0 {
 			svipul.Logf("%s: no element matches %q", o.Target, o.Elements)
-			return nil, nil
+			return nil, "", nil
 		}
 		nym := make([]smierte.Node, 0, len(m)*len(idxs))
 		for _, oid := range m {
@@ -194,13 +199,15 @@ func (e *Engine) Run(o Order) (*skogul.Metric, error) { //nolint:gocritic // hug
 				nym = append(nym, nynode)
 			}
 		}
+		asked = len(nym)
 		err = sess.Get(nym, t.bwCB)
 	case Walk:
 		err = sess.BulkWalk(m, t.bwCB)
 	case Get:
+		asked = len(m)
 		err = sess.Get(m, t.bwCB)
 	default:
-		return nil, fmt.Errorf("unsupported mode")
+		return nil, "", fmt.Errorf("unsupported mode")
 	}
 	// The values so far may be under the wrong name, so none are sent. The
 	// queue runs a failed order once more, and that run builds the map anew.
@@ -208,9 +215,13 @@ func (e *Engine) Run(o Order) (*skogul.Metric, error) { //nolint:gocritic // hug
 		e.maps.Clear(o.Target, o.Key)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("snmp get/walk failed: %w", err)
+		return nil, "", fmt.Errorf("snmp get/walk failed: %w", err)
 	}
-	return &t.Metric, nil
+	note := ""
+	if missing := asked - t.got; missing > 0 {
+		note = fmt.Sprintf("%d of %d values missing", missing, asked)
+	}
+	return &t.Metric, note, nil
 }
 
 // bwCB is the callback used for each PDU received during an SNMP GET of
@@ -222,6 +233,7 @@ func (t *task) bwCB(pdu gosnmp.SnmpPDU) error {
 			return err
 		}
 	}
+	t.got++
 	n, err := smierte.Lookup(pdu.Name)
 	if err != nil {
 		svipul.Logf("PDU/Node lookup failed during callback: %v", err)

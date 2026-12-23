@@ -82,6 +82,15 @@ between 1 and 10 seconds later, with the one exception below. There is no
 guarantee that the request will succeed after this. Future version may provide better error reporting, but
 current version do not.
 
+Values the device does not have are left out of the result, and the order is
+not a failed one. The worker's log says how many: ``OK 40ms (2 of 34 values
+missing)``.
+
+Set the ``timestamp`` property of the AMQP message to the time you post the
+order. The log then says how long the order waited for a listener, in whole
+seconds: ``OK 40ms (waited 12s)``. Orders that wait close to their TTL mean
+that others expire, and those leave no trace in the log.
+
 A request has failed when the device gave no usable answer. A result that
 cannot be sent on, for example because the database is down, is not a
 failed request: the worker logs it, the result is lost, and the device is

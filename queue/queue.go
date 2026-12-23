@@ -44,6 +44,8 @@ import (
 	"errors"
 	"fmt"
 	"math/rand/v2"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/lasseh/svipul"
@@ -117,6 +119,7 @@ func (q *Queue) Publish(order []byte, ttl time.Duration) error {
 		false, // immediate
 		amqp.Publishing{
 			ContentType: "text/json",
+			Timestamp:   time.Now(), // for the worker's log
 			Expiration:  fmt.Sprintf("%d", ttl.Milliseconds()),
 			Body:        order,
 		})
@@ -141,10 +144,11 @@ type job[T any] struct {
 }
 
 // Serve takes orders off the queue and runs handle for each, with workers
-// of them going at a time. T is what an order is decoded into. Serve does
-// not return: when the broker is lost, or was not there to begin with, it
+// of them going at a time. T is what an order is decoded into. What handle
+// has to say about an order that went well goes in the log. Serve does not
+// return: when the broker is lost, or was not there to begin with, it
 // tries again every 5 seconds.
-func Serve[T any](broker string, workers int, handle func(*T) error) {
+func Serve[T any](broker string, workers int, handle func(*T) (note string, err error)) {
 	c := make(chan job[T])
 	for i := range workers {
 		go listener(c, fmt.Sprintf("%d", i), handle)
@@ -160,15 +164,16 @@ func Serve[T any](broker string, workers int, handle func(*T) error) {
 
 // listener runs the orders that come on c, and acks each one or puts it
 // back.
-func listener[T any](c <-chan job[T], name string, handle func(*T) error) {
+func listener[T any](c <-chan job[T], name string, handle func(*T) (note string, err error)) {
 	svipul.Debugf("Starting listener %s...", name)
 	for order := range c {
 		now := time.Now()
-		err := handle(&order.order)
+		age := waited(order.delivery.Timestamp, now)
+		note, err := handle(&order.order)
 		since := time.Since(now).Round(time.Millisecond * 10)
 		if err != nil {
 			requeue := !order.delivery.Redelivered && !errors.Is(err, ErrNoRequeue)
-			svipul.Logf("[%2s]: %-15v FAIL %s: %s (requeue: %v)", name, &order.order, since.String(), err, requeue)
+			svipul.Logf("[%2s]: %-15v FAIL %s: %s (requeue: %v)%s", name, &order.order, since.String(), err, requeue, notes(age))
 			if requeue {
 				d := requeueDelay()
 				svipul.Debugf("Sleeping %v before NACK/requeue", d)
@@ -180,13 +185,33 @@ func listener[T any](c <-chan job[T], name string, handle func(*T) error) {
 			}
 
 		} else {
-			svipul.Logf("[%2s]: %-15v OK %s", name, &order.order, since.String())
+			svipul.Logf("[%2s]: %-15v OK %s%s", name, &order.order, since.String(), notes(note, age))
 			err2 := order.delivery.Ack(false)
 			if err2 != nil {
 				svipul.Logf("Ack failed: %s", err2)
 			}
 		}
 	}
+}
+
+// waited says how long ago an order was posted, for the log: near the TTL,
+// the worker is falling behind, and the orders that expired before a
+// listener was free leave no trace here. It is blank if the issuer did not
+// set the timestamp of the message, which is in whole seconds.
+func waited(posted, now time.Time) string {
+	if posted.IsZero() {
+		return ""
+	}
+	return fmt.Sprintf("waited %v", now.Sub(posted).Truncate(time.Second))
+}
+
+// notes puts what there is to say about an order in parentheses.
+func notes(s ...string) string {
+	s = slices.DeleteFunc(s, func(n string) bool { return n == "" })
+	if len(s) == 0 {
+		return ""
+	}
+	return " (" + strings.Join(s, ", ") + ")"
 }
 
 // consume connects to the broker and hands orders to c until the connection
@@ -202,7 +227,7 @@ func consume[T any](broker string, workers int, c chan<- job[T]) error {
 	}
 	defer q.Close()
 	closed := q.ch.NotifyClose(make(chan *amqp.Error, 1))
-	err = q.ch.Qos(workers+1, 0, true)
+	err = q.ch.Qos(workers+1, 0, false)
 	if err != nil {
 		return fmt.Errorf("can't set qos: %w", err)
 	}

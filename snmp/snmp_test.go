@@ -163,7 +163,8 @@ func run(t *testing.T, e *snmp.Engine, order string) (*skogul.Metric, error) {
 	if err := json.Unmarshal([]byte(order), &o); err != nil {
 		t.Fatalf("order does not parse: %v", err)
 	}
-	return e.Run(o)
+	m, _, err := e.Run(o)
+	return m, err
 }
 
 // sameJSON reports whether a and b are the same JSON value.
@@ -352,7 +353,7 @@ func TestElementsMatchNothing(t *testing.T) {
 func TestRunRefusesNoMode(t *testing.T) {
 	a := &fakeAgent{vars: agentVars}
 	e := a.engine()
-	m, err := e.Run(snmp.Order{Target: "vm-lol1", Oids: []string{"sysName.0"}})
+	m, _, err := e.Run(snmp.Order{Target: "vm-lol1", Oids: []string{"sysName.0"}})
 	if err == nil || !strings.Contains(err.Error(), `"vm-lol1" has no mode`) {
 		t.Errorf("error is %v, want one that names the target and the missing mode", err)
 	}
@@ -396,6 +397,38 @@ func TestMapOrders(t *testing.T) {
 	// ClearMap has nothing to ask the target.
 	if a.sessions != len(steps)-1 {
 		t.Errorf("%d sessions opened, want %d", a.sessions, len(steps)-1)
+	}
+}
+
+// What the target does not have is not in the result, and the note is what
+// tells: an old switch has no ifHC counters, and the order is OK.
+func TestRunNotesWhatIsMissing(t *testing.T) {
+	tests := []struct {
+		name string
+		o    snmp.Order
+		want string
+	}{
+		{"nothing", snmp.Order{Mode: snmp.Get, Oids: []string{"sysDescr.0"}}, ""},
+		{"one of two", snmp.Order{Mode: snmp.Get, Oids: []string{"sysName.0", "sysLocation.0"}}, "1 of 2 values missing"},
+		{"the name of a scalar without .0", snmp.Order{Mode: snmp.Get, Oids: []string{"sysName"}}, "1 of 1 values missing"},
+		{
+			"a column for two elements",
+			snmp.Order{Mode: snmp.GetElements, Oids: []string{"ifType", "ifHCOutOctets"}, Elements: []string{"."}},
+			"2 of 4 values missing",
+		},
+		{"a walk asks for no number of values", snmp.Order{Mode: snmp.Walk, Oids: []string{"ifTable", "ifMtu"}}, ""},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.o.Target = "vm-lol2"
+			_, note, err := (&fakeAgent{vars: agentVars}).engine().Run(tc.o)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if note != tc.want {
+				t.Errorf("note is %q, want %q", note, tc.want)
+			}
+		})
 	}
 }
 
