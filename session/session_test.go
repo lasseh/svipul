@@ -99,9 +99,13 @@ func (a *agent) reply(req *gosnmp.SnmpPacket) *gosnmp.SnmpPacket {
 				return r
 			}
 			v := gosnmp.SnmpPDU{Name: at[i], Type: gosnmp.EndOfMibView}
-			from := arcs(at[i])
-			next := slices.IndexFunc(a.oids, func(o string) bool { return slices.Compare(arcs(o), from) > 0 })
-			if next >= 0 {
+			next, found := slices.BinarySearchFunc(a.oids, arcs(at[i]), func(o string, from []int) int {
+				return slices.Compare(arcs(o), from)
+			})
+			if found {
+				next++
+			}
+			if next < len(a.oids) {
 				v = gosnmp.SnmpPDU{Name: a.oids[next], Type: gosnmp.Integer, Value: 1}
 			}
 			at[i] = v.Name
@@ -112,7 +116,7 @@ func (a *agent) reply(req *gosnmp.SnmpPacket) *gosnmp.SnmpPacket {
 }
 
 // session starts the agent and gives a session to it, set up as init does
-// it but for the port and a timeout the tests can wait for.
+// it but for the port.
 func (a *agent) session(t *testing.T, once bool) *Session {
 	t.Helper()
 	pc, err := net.ListenPacket("udp4", "127.0.0.1:0") //nolint:noctx // loopback, closed when the test ends
@@ -160,12 +164,17 @@ func (a *agent) session(t *testing.T, once bool) *Session {
 	}
 	s.Finalize() // it goes to port 161
 	s.S.Port = uint16(pc.LocalAddr().(*net.UDPAddr).Port)
-	s.S.Timeout = 50 * time.Millisecond
-	s.S.ExponentialTimeout = false
 	if err := s.S.Connect(); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(s.Finalize)
+	return s
+}
+
+// impatient makes s give up on an answer sooner, for the tests that get none.
+func impatient(s *Session) *Session {
+	s.S.Timeout = 50 * time.Millisecond
+	s.S.ExponentialTimeout = false
 	return s
 }
 
@@ -243,6 +252,9 @@ func TestWalkColumn(t *testing.T) {
 			t.Fatal(err)
 		}
 		wantOnce(t, got, a.oids[(col-1)*35:col*35])
+		if n := len(a.requests()); n != 4 {
+			t.Errorf("column %d: %d requests for 35 rows, want 4", col, n)
+		}
 	}
 }
 
@@ -257,7 +269,7 @@ func TestErrNoAnswer(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			_, cb := collect()
 			a := &agent{answer: func(*gosnmp.SnmpPacket) *gosnmp.SnmpPacket { return nil }}
-			if err := request(a.session(t, false), cb); !errors.Is(err, ErrNoAnswer) {
+			if err := request(impatient(a.session(t, false)), cb); !errors.Is(err, ErrNoAnswer) {
 				t.Errorf("nothing answered: error is %v, want ErrNoAnswer", err)
 			}
 			if n := len(a.requests()); n != 2 {
@@ -265,7 +277,7 @@ func TestErrNoAnswer(t *testing.T) {
 			}
 
 			a = &agent{answer: func(*gosnmp.SnmpPacket) *gosnmp.SnmpPacket { return nil }}
-			s := a.session(t, true)
+			s := impatient(a.session(t, true))
 			if err := request(s, cb); !errors.Is(err, ErrNoAnswer) {
 				t.Errorf("nothing answered: error is %v, want ErrNoAnswer", err)
 			}
@@ -287,7 +299,7 @@ func TestErrNoAnswer(t *testing.T) {
 			if err := s.Get(a.instances(), cb); err != nil {
 				t.Fatal(err)
 			}
-			if err := request(s, cb); err == nil || errors.Is(err, ErrNoAnswer) {
+			if err := request(impatient(s), cb); err == nil || errors.Is(err, ErrNoAnswer) {
 				t.Errorf("the target went away: error is %v, want one that is not ErrNoAnswer", err)
 			}
 			if n := len(a.requests()); n != 3 {
@@ -346,6 +358,108 @@ func TestGetErrorNamesTheOID(t *testing.T) {
 			}
 			if n := len(a.requests()); n != 1 {
 				t.Errorf("%d requests sent, want 1", n)
+			}
+		})
+	}
+}
+
+// A walk of several OIDs gives every value below them, and asks for none
+// twice.
+func TestWalkSeveral(t *testing.T) {
+	const cols, rows = 16, 48
+	all := make([]int, 0, cols)
+	for c := range cols {
+		all = append(all, c+1)
+	}
+	tests := []struct {
+		name     string
+		nodes    []smierte.Node
+		limit    int // on the values in an answer
+		want     int // different values
+		requests int // 0 is any number
+	}{
+		{"columns next to each other", columns(all...), 0, cols * rows, 5},
+		{"columns apart", columns(1, 3, 5, 7), 0, 4 * rows, 5},
+		{"answers with fewer values than columns", columns(1, 3, 5, 7), 3, 4 * rows, 0},
+		{"a table and a column of it", append(columns(5), smierte.Node{Qualified: ifEntry}), 0, cols * rows, 0},
+		{"a column and its table", append([]smierte.Node{{Qualified: ifEntry}}, columns(5)...), 0, cols * rows, 0},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			a := table(cols, rows)
+			a.limit = tc.limit
+			got, cb := collect()
+			if err := a.session(t, false).BulkWalk(tc.nodes, cb); err != nil {
+				t.Fatal(err)
+			}
+			if len(got) != tc.want {
+				t.Errorf("got %d different values, want %d", len(got), tc.want)
+			}
+			if n := len(a.requests()); tc.requests > 0 && n != tc.requests {
+				t.Errorf("%d requests, want %d", n, tc.requests)
+			}
+		})
+	}
+}
+
+// More OIDs than fit in one request are walked in turns.
+func TestWalkManyColumns(t *testing.T) {
+	a := table(70, 3)
+	all := make([]int, 0, 70)
+	for c := range 70 {
+		all = append(all, c+1)
+	}
+	got, cb := collect()
+	if err := a.session(t, false).BulkWalk(columns(all...), cb); err != nil {
+		t.Fatal(err)
+	}
+	wantOnce(t, got, a.oids)
+	if n := slices.Max(a.requests()); n > 50 {
+		t.Errorf("a request had %d OIDs, want at most 50", n)
+	}
+}
+
+// An agent that does not move forward would be asked for ever, holding the
+// listener and the target. The walk fails instead.
+func TestWalkFails(t *testing.T) {
+	one := func(v gosnmp.SnmpPDU) *gosnmp.SnmpPacket {
+		return &gosnmp.SnmpPacket{Variables: []gosnmp.SnmpPDU{v}}
+	}
+	tests := []struct {
+		name   string
+		answer *gosnmp.SnmpPacket // from the second request on
+		want   string
+	}{
+		{
+			"the same value again",
+			one(gosnmp.SnmpPDU{Name: "." + ifEntry + ".1.10", Type: gosnmp.Integer, Value: 1}),
+			"does not come after ." + ifEntry + ".1.10",
+		},
+		{
+			"an earlier value, later as text",
+			one(gosnmp.SnmpPDU{Name: "." + ifEntry + ".1.9", Type: gosnmp.Integer, Value: 1}),
+			"does not come after ." + ifEntry + ".1.10",
+		},
+		{"no values and no error", &gosnmp.SnmpPacket{}, "without values"},
+		{"an error", &gosnmp.SnmpPacket{Error: gosnmp.GenErr, ErrorIndex: 1}, "GenErr at ." + ifEntry + ".1.10"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			a := table(1, 35)
+			a.answer = func(req *gosnmp.SnmpPacket) *gosnmp.SnmpPacket {
+				if len(a.requests()) == 1 {
+					return a.reply(req)
+				}
+				return tc.answer
+			}
+			_, cb := collect()
+			s := a.session(t, false)
+			// Without a check in BulkWalk only this ends the walk.
+			stop := time.AfterFunc(2*time.Second, s.Finalize)
+			defer stop.Stop()
+			err := s.BulkWalk(columns(1), cb)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("error is %v, want one with %q", err, tc.want)
 			}
 		})
 	}

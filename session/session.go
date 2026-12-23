@@ -26,8 +26,10 @@
 package session
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -191,65 +193,92 @@ func (s *Session) get(oids []string, cb func(pdu gosnmp.SnmpPDU) error) error {
 	return nil
 }
 
+// column is one of the OIDs of a walk, and how far the walk has come.
+type column struct {
+	root string // walk what is below this
+	last string // the last OID the agent gave, root before the first
+	done bool   // there is nothing more below root
+}
+
 // BulkWalk uses SNMP GetBulk to fetch one or more column/table, calling cb
 // for each pdu received.
+//
+// The agent answers with rounds of one value for each OID in the request,
+// in the same order (RFC 3416, 4.2.3), so a value's place in the answer
+// tells which column it is for. The answer may be cut short anywhere. A
+// column that got nothing is asked for again from where it was.
 func (s *Session) BulkWalk(nodes []smierte.Node, cb func(pdu gosnmp.SnmpPDU) error) error {
-	oids := make([]string, 0, len(nodes))
-	originals := make([]string, 0, len(nodes))
+	open := make([]*column, 0, len(nodes))
 	for _, a := range nodes {
-		numeric := fmt.Sprintf(".%s", a.WalkFrom())
-		oids = append(oids, numeric)
-		originals = append(originals, numeric)
+		root := "." + a.WalkFrom()
+		if root == "." {
+			return fmt.Errorf("corrupt oid-lookup, probably a bug. An oid is blank: nodes: %#v", nodes)
+		}
+		open = append(open, &column{root: root, last: root})
 	}
 	iterations := 0
-	misses := 0
 	hits := 0
-	if oids[0] == "." || originals[0] == "." {
-		return fmt.Errorf("corrupt oid-lookup, probably a bug. oids[0] is blank")
-	}
-	for ; len(oids) > 0; iterations++ {
-		revmap := make(map[string]string)
+	for ; len(open) > 0; iterations++ {
+		asked := open[:min(maxOids, len(open))]
+		oids := make([]string, 0, len(asked))
+		for _, c := range asked {
+			oids = append(oids, c.last)
+		}
 		result, err := s.S.GetBulk(oids, 0, 10)
 		if err != nil {
 			return fmt.Errorf("GetBulk failed after %d iterations: %w", iterations, s.unanswered(err))
 		}
 		s.heard()
-		oids = make([]string, 0, 5)
 		if result.Error != gosnmp.NoError {
-			return fmt.Errorf("response error: %s", result.Error)
+			return responseError(result, oids)
 		}
-		for _, pdu := range result.Variables {
-			if pdu.Type == gosnmp.EndOfMibView {
-				// The agent has nothing after this OID: the column is done.
+		// Without this the same question would be asked for ever.
+		if len(result.Variables) == 0 {
+			return fmt.Errorf("walk of %s answered without values", oids[0])
+		}
+		for i, pdu := range result.Variables {
+			c := asked[i%len(asked)]
+			if c.done {
 				continue
 			}
 			if pdu.Type == gosnmp.NoSuchObject || pdu.Type == gosnmp.NoSuchInstance {
 				return fmt.Errorf("walk issues with pdu, type: %v", pdu.Type)
 			}
-			found := false
-			for _, o := range originals {
-				if strings.HasPrefix(pdu.Name, o+".") {
-					found = true
-					revmap[o] = pdu.Name
-					break
-				}
+			if pdu.Type == gosnmp.EndOfMibView || !strings.HasPrefix(pdu.Name, c.root+".") {
+				c.done = true
+				continue
 			}
-			if !found {
-				misses++
-			} else {
-				err = cb(pdu)
-				if err != nil {
-					return fmt.Errorf("callback returned error: %w", err)
-				}
-				hits++
+			// Compared with what was asked for and not with the value
+			// before it: an agent may have a few rows out of order and
+			// still move forward.
+			if asked := oids[i%len(asked)]; !after(pdu.Name, asked) {
+				return fmt.Errorf("the agent does not move forward: %s does not come after %s", pdu.Name, asked)
 			}
+			c.last = pdu.Name
+			if err := cb(pdu); err != nil {
+				return fmt.Errorf("callback returned error: %w", err)
+			}
+			hits++
 		}
-		for _, r := range revmap {
-			oids = append(oids, r)
+		open = slices.DeleteFunc(open, func(c *column) bool { return c.done })
+	}
+	svipul.Debugf("BulkWalk for %d oids done in %d iterations with %d hits", len(nodes), iterations, hits)
+	return nil
+}
+
+// after reports whether the OID a comes after b in the order an agent has
+// them: .1.10 comes after .1.9, and .1.9.1 after .1.9.
+func after(a, b string) bool {
+	for a != "" && b != "" {
+		var x, y string
+		x, a, _ = strings.Cut(a, ".")
+		y, b, _ = strings.Cut(b, ".")
+		// No leading zeros, so a longer number is a bigger one.
+		if c := cmp.Or(cmp.Compare(len(x), len(y)), cmp.Compare(x, y)); c != 0 {
+			return c > 0
 		}
 	}
-	svipul.Debugf("BulkWalk for %d oids done in %d iterations with %d misses and %d hits", len(nodes), iterations, misses, hits)
-	return nil
+	return a != ""
 }
 
 // NewSession connects to target with the given community. With once, a
