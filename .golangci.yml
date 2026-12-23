@@ -17,7 +17,7 @@ linters:
   settings:
     errcheck:
       exclude-functions:
-        # log.go wraps it nine times; a failed log write has nowhere to go.
+        # log.go wraps it; a failed log write has nowhere to go.
         - log.Output
     exhaustive:
       default-signifies-exhaustive: true
