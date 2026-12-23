@@ -226,10 +226,11 @@ replaceable. Anything that needs knowledge of the wider system stays outside it.
   pure logic. Behaviour is checked by running example orders against snmpd
   (`docs/snmpd-testing/`; `make agenttest` does it in docker) and, where
   possible, real switch hardware. Host aliases fake many devices for lock
-  testing. The gate is `make check` (tests under the race detector, gofmt,
-  vet, golangci-lint, and docutils parsing every `.rst` file). `make hooks`
-  makes git run it before each commit, and `.github/workflows/check.yml`
-  runs it on each push.
+  testing. The gate is `make check` (tests under the race detector, vet,
+  golangci-lint, which checks the format too, and docutils parsing every
+  `.rst` file). `make hooks` makes git run it before each commit.
+  `.github/workflows/check.yml` runs it and `make agenttest` on each push,
+  and `release.yml` builds the packages.
   *Stated: `docs/examples/orders/README.rst`, `docs/snmpd-testing/README.rst`.*
 - **R23. Licence and headers stay.** LGPL-2.1, also for the fork. Every Go
   file carries the licence header with copyright and author; new files get

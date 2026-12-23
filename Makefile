@@ -59,6 +59,8 @@ build/redhat-svipul.spec: build/redhat-svipul.spec.in FORCE
 
 rpm: build/redhat-svipul.spec
 	@echo 🎇 Triggering huge-as-heck rpm build
+	@# make does not see that a new tag changes the version in them
+	@rm -f svipul-snmp svipul-addjob
 	@mkdir -p rpm-prep/BUILDROOT
 	@# _unitdir is what RHEL has; set, so a build host without systemd's
 	@# rpm macros puts the unit there too
@@ -79,7 +81,7 @@ DIST=svipul-${GIT_DESCRIBE}-$(shell go env GOOS)-$(shell go env GOARCH).tar.gz
 # files. Owned by root in the tarball; --owner and --group need GNU tar.
 dist:
 	@echo 📦 Packing the installed tree
-	@rm -rf dist-prep
+	@rm -rf dist-prep svipul-snmp svipul-addjob # see rpm
 	@$(MAKE) --no-print-directory install DESTDIR=$$(pwd)/dist-prep PREFIX=/usr
 	@tar -C dist-prep --owner=0 --group=0 --numeric-owner -czf ${DIST} .
 	@echo ⭐ Tarball built: ./${DIST}
@@ -100,7 +102,7 @@ clean:
 	@rm -f svipul-snmp.1 svipul-addjob.1
 	@rm -rf agenttest dist-prep svipul-*.tar.gz notes
 
-check: test fmtcheck vet lint doccheck
+check: test vet lint doccheck
 
 doccheck:
 	@echo 📖 Parsing the reStructuredText docs
@@ -121,13 +123,9 @@ vet:
 	@echo 🔬 Vetting code
 	@go vet ./...
 
-fmtcheck:
-	@echo 🦉 Checking format with gofmt -d -s
-	@if [ "x$$(find . -name '*.go' -not -wholename './gen/*' -and -not -wholename './vendor/*' -exec gofmt -d -s {} +)" != "x" ]; then find . -name '*.go' -not -wholename './gen/*' -and -not -wholename './vendor/*' -exec gofmt -d -s {} +; exit 1; fi
-
 fmtfix:
 	@echo 🎨 Fixing formating
-	@find . -name '*.go' -not -wholename './gen/*' -and -not -wholename './vendor/*' -exec gofmt -d -s -w {} +
+	@golangci-lint fmt
 
 test:
 	@echo 🧐 Testing, without SQL-tests

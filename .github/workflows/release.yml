@@ -1,9 +1,8 @@
-# Builds a release from a tag that make release made: the RPM, the
-# tarball of the installed tree, and the notes from docs/NEWS.
+# Builds the RPM and the tarball of the installed tree on each push, so a
+# fault in the packaging shows before there is a tag. For a tag that make
+# release made it also makes the release, with the notes from docs/NEWS.
 name: release
-on:
-  push:
-    tags: ['v*']
+on: push
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -20,9 +19,12 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version: stable
+      - run: make rpm dist
       # a tag made without make release may have no docs/NEWS entry
-      - run: make rpm dist notes && test -s notes
-      - uses: actions/upload-artifact@v7
+      - if: github.ref_type == 'tag'
+        run: make notes && test -s notes
+      - if: github.ref_type == 'tag'
+        uses: actions/upload-artifact@v7
         with:
           name: release
           path: |
@@ -31,6 +33,7 @@ jobs:
             notes
   # gh is on the runner, not in the AlmaLinux image
   release:
+    if: startsWith(github.ref, 'refs/tags/v')
     needs: build
     runs-on: ubuntu-latest
     permissions:

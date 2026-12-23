@@ -13,3 +13,17 @@ jobs:
           install-only: true
       - run: pipx install docutils
       - run: make check
+  agenttest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+      - run: make agenttest
+      # what the worker logged and sent for each order
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: agenttest
+          path: agenttest/out
