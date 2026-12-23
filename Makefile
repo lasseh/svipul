@@ -166,7 +166,9 @@ vulncheck:
 	@govulncheck ./... || test $$? -eq 3
 	@# Fails only on what an upgrade would fix. hamba/avro, which Skogul
 	@# brings in, has three that nobody will fix: it is archived.
-	@! govulncheck -format json ./... | jq -r '.finding | select(.fixed_version and .trace[0].function) | "\(.osv): fixed in \(.trace[0].module) \(.fixed_version)"' | sort -u | grep .
+	@json=$$(govulncheck -format json ./...) && \
+	fixed=$$(printf '%s\n' "$$json" | jq -r '.finding | select(.fixed_version and .trace[0].function) | "\(.osv): fixed in \(.trace[0].module) \(.fixed_version)"') && \
+	{ [ -z "$$fixed" ] || { printf '%s\n' "$$fixed" | sort -u; exit 1; }; }
 
 fix:
 	@echo 🪄 Applying go fix modernizers

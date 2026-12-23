@@ -20,8 +20,8 @@ curl -fsSL -o "$tmp/junos.zip" "https://www.juniper.net/documentation/software/j
 unzip -q "$tmp/junos.zip" 'StandardMibs/*' -d "$tmp"
 mkdir "$tmp/iana"
 for name in $iana; do
-	# Some have DOS line endings. If curl fails, the check below stops us.
-	curl -fsSL "https://www.iana.org/assignments/$name/$name" | tr -d '\r' >"$tmp/iana/$name"
+	curl -fsSL -o "$tmp/$name" "https://www.iana.org/assignments/$name/$name"
+	tr -d '\r' <"$tmp/$name" >"$tmp/iana/$name" # some have DOS line endings
 done
 
 for f in "$tmp"/StandardMibs/* "$tmp"/iana/*; do
