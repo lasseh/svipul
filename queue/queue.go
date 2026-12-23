@@ -270,12 +270,14 @@ func listener[T any](c <-chan job[T], name string, handle func(*T) (note string,
 // waited says how long ago an order was posted, for the log: near the TTL,
 // the worker is falling behind, and the orders that expired before a
 // listener was free leave no trace here. It is blank if the issuer did not
-// set the timestamp of the message, which is in whole seconds.
+// set the timestamp of the message, which is in whole seconds, and for less
+// than a second.
 func waited(posted, now time.Time) string {
-	if posted.IsZero() {
+	age := now.Sub(posted).Truncate(time.Second)
+	if posted.IsZero() || age <= 0 {
 		return ""
 	}
-	return fmt.Sprintf("waited %v", now.Sub(posted).Truncate(time.Second))
+	return fmt.Sprintf("waited %v", age)
 }
 
 // notes puts what there is to say about an order in parentheses.

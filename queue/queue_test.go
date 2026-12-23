@@ -304,6 +304,7 @@ func TestLogLine(t *testing.T) {
 		{"nothing to say", 0, "", nil, "[ 0]: sw1             OK 0s\n"},
 		{"a note", 0, "1 of 2 values missing", nil, "[ 0]: sw1             OK 0s (1 of 2 values missing)\n"},
 		{"posted a while ago", 25 * time.Second, "", nil, "[ 0]: sw1             OK 0s (waited 25s)\n"},
+		{"posted just now", 500 * time.Millisecond, "", nil, "[ 0]: sw1             OK 0s\n"},
 		{"both", 25 * time.Second, "2 of 4 values missing", nil, "[ 0]: sw1             OK 0s (2 of 4 values missing, waited 25s)\n"},
 		{"a failure", 25 * time.Second, "", NoRequeue(errors.New("no")), "[ 0]: sw1             FAIL 0s: no (requeue: false) (waited 25s)\n"},
 	}

@@ -92,7 +92,7 @@ missing)``.
 
 Set the ``timestamp`` property of the AMQP message to the time you post the
 order. The log then says how long the order waited for a listener, in whole
-seconds: ``OK 40ms (waited 12s)``. Orders that wait close to their TTL mean
+seconds and from one second up: ``OK 40ms (waited 12s)``. Orders that wait close to their TTL mean
 that others expire, and those leave no trace in the log.
 
 A request has failed when the device gave no usable answer. A result that
