@@ -499,7 +499,8 @@ in `GLOSSARY.md` since the same day.
   sample, where it was only late before (L3 in
   `docs/netlab-testing/README.rst` saw two such on Junos 23.4, and X3
   there has a capture of a node in that state). Seen on Junos on
-  2026-12-07: L7.
+  2026-12-07: L7. The soak of 2026-12-24 lost 12 of 1200 samples that way
+  (L17).
 - **D16 (answers G23).** A listener waits 10 s for the output to take a
   result, then logs that and takes its next order. Made by Lasse on
   2026-12-07. The order is acked as in D12. The worker does not stop the
@@ -606,4 +607,8 @@ Made by Lasse on 2026-12-24. The two numbers in it are Claude's.
   sends came at once: 15 were lost without `maxconns`, with `too many
   connections for role`, and none with 4. With the table locked, and with
   the server paused, the sends ended at a limit of 3 s, and the next ones
-  were stored when it was back. It has not been in the lab.
+  were stored when it was back. Seen in lab 16 the same day (L16 in
+  `docs/netlab-testing/README.rst`): with the database paused or its table
+  locked for a minute and a half, sends ended after 60 s, none after twice
+  that, and newer results took their places. It stored nine results of 27,
+  where L10 stored ten without the limit.
