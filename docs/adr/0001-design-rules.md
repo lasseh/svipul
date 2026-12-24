@@ -583,7 +583,8 @@ Made by Lasse on 2026-12-24. The two numbers in it are Claude's.
   do not change. The cost: `go install` of svipul from outside the
   repository refuses a `replace`, a program that imports our packages gets
   upstream's Skogul unless it has the same line, and `make upgrade` needs a
-  line of its own for it.
+  line of its own for it. That line takes the newest tag of the fork, not a
+  branch.
 
   The output config for production has `maxconns` 40, ten below the 50 the
   role gets (D22). The ten are for connections Postgres has not closed yet
