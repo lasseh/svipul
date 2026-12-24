@@ -534,9 +534,78 @@ them was refused twice for the host lock. The fourth was ``OK``. So that
 time has 26 rows per 10 s and not 39. Why r1 gave no answer was not
 looked into.
 
-Not tested: a hang that never ends, where the ten sends stay and every
-result is dropped until the worker is restarted, a ``statement_timeout``
-above 10 s, and ``lock_timeout``.
+Not tested: a ``statement_timeout`` above 10 s, and ``lock_timeout``.
+A hang that never ends would have kept the ten sends, and dropped every
+result until the worker was restarted. The next section has the build
+where a send ends after 60 s.
+
+The time limit of the fork
+==========================
+
+Check L16 of ``../README.rst``, 2026-12-24 from 13:57 to 14:09 CET, svipul
+at 26913c2, which is built with our fork of Skogul (D24). Same setup and
+orders as above, with the packaged output config: ``maxconns`` 40 and
+``timeout`` 60 s. The scripts are ``db.sh`` and ``db2.sh`` in
+``~/svipul-fork/scripts``, the logs and captures in
+``~/svipul-fork/l16/results/db``. The database stopped answering five
+times:
+
+- Paused: ``docker pause`` for 93 s, 13:58:13 to 13:59:46.
+- Locked, 63 s: the table locked as in L10, 14:00:56 to 14:01:59.
+- Locked, 94 s: the same for longer than the limit, 14:06:56 to 14:08:30.
+- Role limit 5: locked for 41 s, with ``CONNECTION LIMIT 5`` on the role
+  and no ``maxconns`` in the output config.
+- Role limit 5, ``maxconns`` 4: the same with the limit of the fork, 42 s.
+
+The numbers are for the orders posted while the database did not answer.
+"Stored" is counted in ``interface_counters``, 13 rows for each order.
+"Send error" is a send that ended with an error, "dropped" a result that
+came while ten sends waited.
+
+===========================  ======  ======  ==========  =======
+\                            Orders  Stored  Send error  Dropped
+===========================  ======  ======  ==========  =======
+Paused, 93 s                 27      9       9           9
+Locked, 63 s                 18      10      0           8
+Locked, 94 s                 27      9       9           9
+Role limit 5, 41 s           12      5       7           0
+Role limit 5, maxconns 4     12      10      0           2
+===========================  ======  ======  ==========  =======
+
+Paused, the first nine sends ended 60 s after they began, with ``send
+failed: ... beginning database transaction failed: read tcp ...: i/o
+timeout``. None took twice the limit, which D24 says is possible. Their
+places went to new results at once: from 13:59:21 on, eight of nine were
+stored. The tenth send began at 13:58:51, was 55 s old when the database
+came back, and was stored too. In L10 a pause as long stored the first ten
+results of 27 and dropped the 17 after them. So over 90 s the limit does
+not store more, it stores later ones. What it is for is a longer hang: the
+results on hand when the database comes back are at most 60 s old, and no
+restart of the worker is needed.
+
+The lock of 63 s ended before any send was 60 s old, so it went as in L10.
+
+The lock of 94 s did what the pause did, with the same numbers. The nine
+sends that ended had waited 60 s for the lock, and Postgres logged
+``canceling statement due to user request`` for each at that second. In
+the worker's log three of them say ``i/o timeout`` and six say what
+Postgres said. Just before the lock ended the database had nine
+connections of the svipul user, all waiting for it: the sends that were
+still inside their 60 s. So a send that ends leaves nothing behind in the
+database that counts against the role's limit.
+
+With a role limit of 5 and no ``maxconns``, five sends held the five
+connections and the next seven failed at once with ``pq: too many
+connections for role "svipul" (53300)``. With ``maxconns`` 4 the database
+had four connections of the svipul user, the sends after them waited in
+the worker, and none failed. The two dropped came when ten waited (D16).
+
+While the database was away every order polled its device, five requests
+each. Outside of that two orders got no answer over SNMP and were dropped
+(D15). sw1 was silent for 12 s from 13:57:51, its first order of the run.
+It had not answered an snmpget at 13:54 either. It runs 26.2, where X3 only
+saw this with 23.4. r1 got a request at 14:04:08 and the retry 3 s later,
+answered neither, and answered the next order at 14:04:18.
 
 Cleaning up
 ===========

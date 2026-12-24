@@ -606,4 +606,11 @@ Made by Lasse on 2026-12-24. The two numbers in it are Claude's.
   sends came at once: 15 were lost without `maxconns`, with `too many
   connections for role`, and none with 4. With the table locked, and with
   the server paused, the sends ended at a limit of 3 s, and the next ones
-  were stored when it was back. It has not been in the lab.
+  were stored when it was back. Seen in lab 16 the same day (L16 in
+  `docs/netlab-testing/README.rst`), with `Workers` at 10. The database was
+  paused for 93 s, and its table locked for 94 s. Both times the first nine
+  sends ended after 60 s, none after twice that, and eight of the nine
+  results polled after that were stored. That is nine of 27 with the tenth
+  send, where L10 stored the first ten without the limit. With the role at
+  5 and `maxconns` at 4 no send was refused; without it seven of twelve
+  were.

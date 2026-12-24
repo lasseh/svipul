@@ -777,13 +777,65 @@ L14 T14 with gomib. Pass, with nine blips and a rise at the end
 	was empty with nothing unacked (``svipul 0 0 1``). The samples and the
 	worker log are in ``~/svipul-gomib/gomib/results/soak``.
 
+The fork run, 2026-12-24
+========================
+
+Labs 14 and 16 on 2026-12-24 from 13:57 CET, svipul at 26913c2: gomib, D15
+to D20, and our fork of Skogul at v0.32.5-lasseh.3 (D24) in one build. Ten
+listeners. Each lab had a tree of its own, ``~/svipul-fork/l14`` and
+``l16`` on the server, and a RabbitMQ of its own, on ports 5673 and 5674.
+The scripts are in ``~/svipul-fork/scripts``.
+
+L15 T2, T3, T6 to T13, L1 to L3 and L5 with the fork build. Pass
+	``l14.sh``, one minute from 13:57:49 with a worker that had just
+	started; output in ``l14/l14.log``, each order's log and result in
+	``l14/results``. The four nodes are router-1, router-3, evo-1 and
+	switch-1. What was new since L12 and L13, or differed from them:
+
+	- T2 and T3. ``cmp.py`` holds ``walk-if`` and ``elements`` up against
+	  net-snmp's walk of the two tables. The walks had the same rows and the
+	  same number of values: 67 and 2747 on router-1, 66 and 2706 on
+	  router-3, 46 and 1886 on evo-1, 60 and 2460 on switch-1. The 13
+	  columns it compares by value had no difference, and neither had the 12
+	  ports of each node in ``elements``. It plants a difference for each
+	  node first and stops if that is not seen.
+	- T8. ``walk-jnx-operating`` gave one metric for each node, with 150
+	  values and 348 on evo-1, all below the OID. G18 is gone. Texts such as
+	  ``Single Chassis`` came as text and dates as hex, not as base64 (D20).
+	- T10. Of five walks of router-1 at once, one ran and four found the
+	  lock taken. Two of those were requeued after the same 4 s: one ran and
+	  the other was dropped, as in T10 of 2026-12-06. The rest ran one after
+	  the other.
+	- T12. The target with no node and the wrong community failed once each,
+	  after 9 s, with ``(requeue: false)`` (D15). Neither community is in
+	  ``worker.log`` or ``out.json``.
+
+	router-3, router-4, router-5 and switch-2 answered the first snmpget
+	after 11 s, the others within one. The worker started after that.
+
+L16 The time limit on a send (D24). Pass
+	L9 and L10 again: the database paused for 93 s, and its table locked for
+	63 and for 94 s. With 93 and 94 s the first nine sends ended after 60 s
+	and were not stored, and the results that came after them were. A
+	``CONNECTION LIMIT`` of 5 on the role lost seven results of twelve
+	without ``maxconns`` and none that way with 4. See "The time limit of
+	the fork" in ``junos-telemetry/README.rst``.
+
+N3 A start time that is text. The device
+	Seen in L11 and not written up there: ``sysApplElmtRunTimeStarted`` of
+	evo-1 came as ``12344-58-51,…`` from both builds. The object is a
+	DateAndTime, which is binary. ``snmpbulkwalk -Onx`` on 2026-12-24 read
+	``4E 6F 76 20 31 32`` from evo-1, the text ``Nov 12``, and a proper
+	``07 EA 0B 0C 0C 0C 1D 00 2B 00 00`` from router-1. So vPTX sends text
+	there, and the display hint makes a date of its first bytes.
+
 Not tested
 ==========
 
-- The worker with gomib, D15 and D16 together, as main has it. L11 to
-  L14 ran a build without D15 and D16.
-- The worker with our fork of Skogul (D24). L9 and L10 ran without its time
-  limit on a send.
+- An agent that answers ``tooBig`` (D18), and a device that gives its rows
+  new indexes while the worker has its map (D19). Nothing in L15 to L17
+  caused either. Tests in ``session/session_test.go`` and
+  ``snmp/snmp_test.go`` do.
 - What raised the worker's memory in the last twelve minutes of L14, and
   whether it would have gone on rising. No heap profile was taken.
 
@@ -796,8 +848,8 @@ Not tested
   server polled the nodes in it.
 - What lost the requests in T14's soak.
 - More than 31 silent targets in one round with D15 (L7).
-- A database that never answers again, and one that is slow but answers
-  (L10).
+- A database that never answers again, and one that is slow but answers.
+  94 s was the longest (L16).
 - Why Go's resolver chose IPv4 for a name with both families (T13).
 - Whether InfluxDB 3.x takes a name used for a tag and a field (T15).
   InfluxDB is not a target (D8).
