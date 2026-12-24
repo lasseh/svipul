@@ -129,7 +129,8 @@ not asked again.
 The worker waits 10 seconds for a result to be taken, by a database that
 has stopped answering say. Then it logs that and goes on with the next
 order. Such a result is not lost yet: it is stored if the database
-answers again. While as many results as the worker has listeners
+answers again before the ``timeout`` of the sql sender, 60 seconds in the
+output config for PostgreSQL and 20 if it is not set. While as many results as the worker has listeners
 (``Workers``) wait like that, every further result is logged and lost.
 
 The exception is a request that got no answer from the device at all. It

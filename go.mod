@@ -31,7 +31,7 @@ require (
 	github.com/pierrec/lz4/v4 v4.2.0 // indirect
 	github.com/planetscale/vtprotobuf v0.6.1-0.20240319094008-0393e58bdf10 // indirect
 	github.com/prometheus/client_model v0.6.3 // indirect
-	github.com/prometheus/common v0.74.0 // indirect
+	github.com/prometheus/common v0.75.0 // indirect
 	github.com/segmentio/kafka-go v0.4.51 // indirect
 	github.com/sirupsen/logrus v1.10.2 // indirect
 	github.com/titanous/json5 v1.0.0 // indirect
@@ -41,3 +41,5 @@ require (
 	golang.org/x/sys v0.51.0 // indirect
 	google.golang.org/protobuf v1.36.12 // indirect
 )
+
+replace github.com/telenornms/skogul => github.com/lasseh/skogul v0.32.5-lasseh.3

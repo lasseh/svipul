@@ -263,8 +263,8 @@ T7 BITS from a textual convention (G16)
 T8 Juniper OIDs without a MIB (G17, G18)
 	Walk ``.1.3.6.1.4.1.2636.3.1.13.1`` (jnxOperatingTable) with
 	``"result": "OID"``. Passes when every value is below that OID (G17).
-	Count the copies of the metric in ``out.json``: with the default
-	output's ``dictsplit`` there is one per OID while G18 stands. Order
+	Count the copies of the metric in ``out.json``: there is one. Before
+	D24 the default output's ``dictsplit`` gave one per OID (G18). Order
 	``walk-jnx-operating``.
 
 T9 Juniper's own MIBs
@@ -782,14 +782,15 @@ Not tested
 
 - The worker with gomib, D15 and D16 together, as main has it. L11 to
   L14 ran a build without D15 and D16.
+- The worker with our fork of Skogul (D24). L9 and L10 ran without its time
+  limit on a send.
 - What raised the worker's memory in the last twelve minutes of L14, and
   whether it would have gone on rising. No heap profile was taken.
 
-- A node that answers over IPv6 and then stops, and an agent that answers
-  the first request with an error. Tests in ``snmp/family_test.go`` cover
-  both without a network.
-- A session that started with one try losing a later packet. The
-  ``session`` package has no tests either.
+- A node that answers over IPv6 and then stops, an agent that answers the
+  first request with an error, and a session that started with one try
+  losing a later packet. No run on a device has shown them. Tests in
+  ``snmp/family_test.go`` and ``session/session_test.go`` do.
 - How long a 23.4 node has to be left alone before it goes silent as in
   X3. Ten minutes was not enough. A night was, if nothing else on the
   server polled the nodes in it.
