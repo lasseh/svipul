@@ -70,6 +70,14 @@ if [ "$in" -eq 0 ] || [ "$in" -ne "$all" ]; then
 	exit 1
 fi
 
+# A result keyed on OIDs is sent once. Skogul's dictsplit sent it once for
+# each OID (G18).
+n=$(grep -c '"timestamp"' "$out/simple-numeric.out" || true)
+if [ "$n" -ne 1 ]; then
+	echo "simple-numeric: the result was sent $n times, want once" >&2
+	exit 1
+fi
+
 # simple-hrSWRunPerMem asks for a process the agent does not have. The
 # result is empty and Skogul refuses to send it. The device answered, so
 # the order is OK all the same, and the log says what was not sent.

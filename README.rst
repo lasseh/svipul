@@ -25,7 +25,9 @@ The worker relies on RabbitMQ to queue orders for individual polling-jobs.
 
 The SNMP worker uses Skogul (https://github.com/telenornms/skogul) to
 transmit the results. Skogul supports a large number of different protocols
-and transformations, making Svipul storage-agnostic.
+and transformations, making Svipul storage-agnostic. It is built with our
+fork, https://github.com/lasseh/skogul, which has fixes that upstream does
+not.
 
 Testing
 -------

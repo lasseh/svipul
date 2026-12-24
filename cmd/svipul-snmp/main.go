@@ -94,7 +94,8 @@ func (e *Collector) Run(o *snmp.Order) (note string, err error) {
 
 // send hands a result to the output and waits for it, but not past
 // sendLimit: an output that hangs would hold every listener, and no device
-// would be polled (D16). A send that is given up on goes on by itself.
+// would be polled (D16). A send that is given up on goes on by itself, until
+// the output gives up too: the sql sender does after its Timeout (D24).
 // At most Workers sends are in flight at a time. A result that comes on top
 // of that is dropped.
 //

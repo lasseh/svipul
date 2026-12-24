@@ -1,3 +1,32 @@
+v0.1.4
+======
+
+Release date: not released yet
+
+Built with our fork of Skogul, https://github.com/lasseh/skogul, at
+v0.32.5-lasseh.3 (D24). The order format and the shape of the result are
+the same.
+
+Before upgrading:
+
+- If the results go to Postgres, add ``"maxconns": 40`` and ``"timeout":
+  "60s"`` to the sql sender, as in docs/examples/output-junos-telemetry. The
+  first makes a send wait where it was refused by the role's ``CONNECTION
+  LIMIT``. Older versions do not have either setting.
+- A send to a database that hangs is stopped after ``timeout``, 20 seconds
+  if it is not set, and the result is lost. It had no limit.
+- The HTTP, InfluxDB, Splunk, RabbitMQ, MQTT, SNMP, MnR and Net senders try
+  up to three times more when a send fails. That can store a result twice.
+  ``"backoffenabled": false`` turns it off.
+- Skogul refuses some faults in the output config that it let pass, like a
+  sender that needs a ``next`` and has none. Then the worker does not start.
+
+Fixes:
+
+- A result keyed on OIDs is sent once. With a ``dictsplit`` in the output
+  config, as in the packaged one, it was sent once for each OID (G18).
+
+
 v0.1.3
 ======
 

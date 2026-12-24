@@ -105,7 +105,8 @@ Everything lives in ``~/jt-lab`` on the server.
 
    ``CREATE ROLE svipul LOGIN PASSWORD '...' CONNECTION LIMIT 50 IN ROLE
    snmp_ingest``. The limit is D22 in the ADR, and newer than the runs
-   below: they had none. Use ``docker exec`` without
+   below: they had none. Nor did they have ``maxconns`` and ``timeout`` in
+   the output config (D24). Use ``docker exec`` without
    ``-i`` for anything after it in the same script; with ``-i`` it reads
    the rest of a heredoc.
 5. SNMP on lab 16 as in step 2 of ``../README.rst``, community
@@ -317,9 +318,11 @@ None of this is done; it belongs to junos-telemetry.
 
    svipul has up to ``Workers`` connections open when the database is
    slow. Postgres takes 100, three of them for superusers, and the
-   collector, the API and Grafana are set to 28 in all. With ``Workers``
-   above the limit, results over it are lost when the database is slow:
-   the worker logs ``send failed`` with ``too many connections for role``.
+   collector, the API and Grafana are set to 28 in all. The output config
+   stops at 40 connections, and a send that finds them all in use waits
+   (``maxconns``, D24). Keep that below the role's limit: a send over the
+   role's is lost, and the worker logs ``send failed`` with ``too many
+   connections for role``.
 7. The checks under "Check on real hardware" below.
 
 ``../../examples/output-junos-telemetry/default.json`` is the output

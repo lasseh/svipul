@@ -154,6 +154,9 @@ upgrade:
 	@# shortcut: gomib has no tag on github.com/gosnmp/gomib yet, so -u
 	@# does not move it; drop this line once it has one
 	@go get github.com/gosnmp/gomib@main
+	@# -u does not move a replace either (D24). Not @latest: that is
+	@# v0.31.4, since the fork's own tags count as pre-releases.
+	@go mod edit -replace=github.com/telenornms/skogul=github.com/lasseh/skogul@main
 	@go mod tidy
 
 tidy:

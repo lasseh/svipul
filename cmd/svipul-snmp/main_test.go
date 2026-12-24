@@ -38,6 +38,7 @@ import (
 	"github.com/lasseh/svipul"
 	"github.com/telenornms/skogul"
 	sconfig "github.com/telenornms/skogul/config"
+	"github.com/telenornms/skogul/sender"
 
 	"github.com/lasseh/svipul/queue"
 	"github.com/lasseh/svipul/session"
@@ -57,6 +58,14 @@ func TestExampleOutputConfig(t *testing.T) {
 		if c.Handlers["svipul"] == nil {
 			t.Errorf("%s: no svipul handler", dir)
 		}
+		// Skogul only warns about a key it does not know, and without these
+		// two a slow database costs results (D22, D24).
+		if s := c.Senders["tsdb"]; s != nil {
+			db := s.Sender.(*sender.SQL)
+			if db.MaxConns != 40 || db.Timeout.Duration != time.Minute {
+				t.Errorf("%s: maxconns %d and timeout %v, want 40 and 1m", dir, db.MaxConns, db.Timeout.Duration)
+			}
+		}
 	}
 }
 
@@ -69,12 +78,9 @@ func (device) Get(_ []smierte.Node, cb func(gosnmp.SnmpPDU) error) error {
 	return cb(gosnmp.SnmpPDU{Name: ".1.3.6.1.2.1.1.5.0", Type: gosnmp.OctetString, Value: []byte("sw1")})
 }
 
-// An output that fails every send. Skogul refuses the metric for having no
-// time, and forwardfail would fail it if it got that far. There is no "now"
-// transformer to give it one: Skogul's cached clock is read without
-// atomics, which the race detector reports.
+// An output that fails every send.
 const brokenOutput = `{
-	"handlers": {"svipul": {"parser": "skogul", "transformers": [], "sender": "broken"}},
+	"handlers": {"svipul": {"parser": "skogul", "transformers": ["now"], "sender": "broken"}},
 	"senders": {"broken": {"type": "forwardfail", "next": "nowhere"}, "nowhere": {"type": "null"}}
 }`
 
@@ -153,18 +159,6 @@ func (s *stuck) Send(*skogul.Container) error {
 	return nil
 }
 
-// stamp gives the metrics a time, which Skogul wants before it sends. The
-// "now" transformer would do it, and the race detector reports it.
-type stamp struct{}
-
-func (stamp) Transform(c *skogul.Container) error {
-	now := time.Now()
-	for _, m := range c.Metrics {
-		m.Time = &now
-	}
-	return nil
-}
-
 // An output that does not come back holds the listener for the send limit
 // and no longer. Once every listener has a send waiting there, further
 // results are dropped at once, and sent again when the output is back
@@ -181,15 +175,14 @@ func TestRunDoesNotWaitForAStuckOutput(t *testing.T) {
 	})
 
 	out, err := sconfig.Bytes([]byte(`{
-		"handlers": {"svipul": {"parser": "skogul", "transformers": [], "sender": "nowhere"}},
+		"handlers": {"svipul": {"parser": "skogul", "transformers": ["now"], "sender": "nowhere"}},
 		"senders": {"nowhere": {"type": "null"}}
 	}`))
 	if err != nil {
 		t.Fatalf("output config: %v", err)
 	}
 	output := &stuck{release: make(chan struct{})}
-	h := &out.Handlers["svipul"].Handler
-	h.Transformers, h.Sender = []skogul.Transformer{stamp{}}, output
+	out.Handlers["svipul"].Handler.Sender = output
 
 	c := Collector{Skogul: out}
 	c.SNMP.Connect = func(_, _ string, _ bool) (snmp.Session, error) { return device{}, nil }

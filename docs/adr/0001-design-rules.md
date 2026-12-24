@@ -362,6 +362,15 @@ Codes are not reused. Fixed, and gone from the list:
   JUNIPER-SMI and JUNIPER-MIB from the T9 package give the same OIDs and
   enums as with gosmi, without renamed files. T9 passed with them in lab
   14 the same day (L12).
+- 2026-12-24: G18. A result keyed on OIDs (`"result": "OID"`, or numeric
+  OIDs and no `result`) was sent once per OID when the output config has a
+  `dictsplit`, as `docs/examples/output/default.json` does. Two OIDs gave
+  two copies of the metric (`simple-numeric`), and a walk of
+  `jnxOperatingTable` on Junos 150, 348 on Evolved (T8). Upstream's
+  `dictsplit` appends the whole metric for every value that is not a
+  dictionary. Our fork of Skogul does it once, and svipul is built with
+  that now (D24). `make agenttest` fails unless `simple-numeric` is sent
+  once.
 
 - **G3.** The host lock is per process (`inventory/inventory.go:39`). Two
   workers can poll the same target at once (R6). D9: one worker per queue
@@ -372,19 +381,6 @@ Codes are not reused. Fixed, and gone from the list:
   through Skogul like any other result.
 - **G7.** SNMP v2c on UDP/161 is hard-coded (`session/session.go`). It
   stays the only version: no device needs SNMPv3 (D11).
-
-G18 was found on 2026-12-05, in the output of `make agenttest`.
-
-- **G18.** A result keyed on OIDs (`"result": "OID"`, or numeric OIDs and no
-  `result`) is sent once per OID when the output config has a `dictsplit`,
-  as `docs/examples/output/default.json` does. Seen against snmpd: two OIDs
-  give two copies of the metric (`simple-numeric`), 23 give 23
-  (`walk-no-mib`). On Junos a walk of `jnxOperatingTable` gives 150 copies,
-  348 on Evolved (T8). `dictsplit` in Skogul 0.32.5, the newest, appends the
-  whole metric for every value that is not a dictionary
-  (`transformer/split.go:165-168`). The worker hands over one metric and
-  cannot undo this (R14). It takes a change in Skogul, or an output config
-  without `dictsplit` for such orders. D14: Lasse fixes it later.
 
 G20 was read in the code on 2026-12-06, while G19 was fixed. No run has
 shown it: no order so far keys on such a column.
@@ -485,9 +481,10 @@ in `GLOSSARY.md` since the same day.
   in `docs/netlab-testing/README.rst`, which had what the tag holds wrong,
   and was not built.
 - **D14 (on G18).** Lasse fixes G18 later. The bug is in Skogul's
-  `dictsplit`, and nothing changes in svipul for it now. With the output
+  `dictsplit`, and nothing changes in svipul for it. With the output
   of D8 the copies end as calls the database function skips. Seen in lab
-  16 on 2026-12-06: a walk keyed on OIDs was OK and wrote no row.
+  16 on 2026-12-06: a walk keyed on OIDs was OK and wrote no row. Fixed in
+  the fork of Skogul, which svipul has with D24.
 - **D15 (answers G22 in part).** An order whose target gave no answer at
   all is not requeued. Made by Lasse on 2026-12-07. The second run held a
   listener for 9 s more, after the 1–10 s sleep, for the same result. The
@@ -504,9 +501,9 @@ in `GLOSSARY.md` since the same day.
   2026-12-07: L7.
 - **D16 (answers G23).** A listener waits 10 s for the output to take a
   result, then logs that and takes its next order. Made by Lasse on
-  2026-12-07. The order is acked as in D12. The send is not stopped,
-  since Skogul has no way to stop one: it goes on by itself, and the
-  result is stored if the output comes back. At most `Workers` sends wait
+  2026-12-07. The order is acked as in D12. The worker does not stop the
+  send: it goes on by itself, and the result is stored if the output comes
+  back. Since D24 it has 60 s to do that. At most `Workers` sends wait
   for the output at a time. A result that comes when that many wait is
   dropped with a log line (R7), so a worker holds no more than `Workers`
   results and database connections however long the output hangs. The
@@ -561,10 +558,8 @@ repository.
 - **D22.** The database protects its other users from svipul with a
   `CONNECTION LIMIT` on svipul's role. Skogul opens one connection for each
   send, up to `Workers` of them (D16), and at 100 Postgres has none left for
-  anybody else. A send over the limit fails and its result is lost. A limit
-  in Skogul's `sql` sender would make such a send wait instead (`MaxConns`,
-  written for the fork of Skogul). The release svipul is built with does not
-  have it.
+  anybody else. A send over the limit fails and its result is lost, so the
+  output config has a lower limit of its own, where a send waits (D24).
 - **D23.** An issuer is trusted like the one who runs the worker. An order
   names any target, and the worker sends its own community there when the
   order has none (R12), so an issuer can read it. Nothing caps what an order
@@ -576,3 +571,32 @@ repository.
   the one for all of the devices. Before one runs anywhere else, two things
   are needed: an account of its own on the broker that only publishes, and a
   list in the worker of the targets an order may name.
+
+Made by Lasse on 2026-12-24. The two numbers in it are Claude's.
+
+- **D24 (answers G18 and the rest of D22).** svipul is built with our fork
+  of Skogul, `github.com/lasseh/skogul`, through a `replace` in `go.mod`.
+  Upstream's newest release, v0.32.5, lacks three things svipul needs: the
+  fix for G18, a limit on the connections of the `sql` sender, and a time
+  limit on its sends. The fork keeps upstream's module path, so the imports
+  do not change. The cost: `go install` of svipul from outside the
+  repository refuses a `replace`, a program that imports our packages gets
+  upstream's Skogul unless it has the same line, and `make upgrade` needs a
+  line of its own for it.
+
+  The output config for production has `maxconns` 40, ten below the role's
+  limit (D22). The ten are for connections Postgres has not closed yet and
+  for a person with `psql`. It has `timeout` 60 s, and Skogul's default is
+  20. A send that is not done by then is stopped and its result lost, where
+  it was stored however long the database had been away. In return a database
+  that never answers again does not hold the sends for as long as the worker
+  runs. While the database hangs, each send holds one of the `Workers`
+  places of D16 for the 60 s, and a listener for the first 10 of them. So
+  about a sixth of the listeners wait at a time. With 20 s it would be half.
+  Against a server that stops answering, Skogul can take twice the limit.
+
+  Tried against Postgres 18.6 on 2026-12-24 with a program that was not
+  committed. The role's limit was 5, and 20 sends came at once: 15 were
+  lost without `maxconns`, and none with 4. With the table locked, and with
+  the server paused, the sends ended at a limit of 3 s, and the next ones
+  were stored when it was back. It has not been in the lab.
