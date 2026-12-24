@@ -315,7 +315,8 @@ T12 Failures
 	session timeout (3 s, one retry, exponential), is requeued once after
 	1 to 10 s, then dropped (R7), and when neither ``worker.log`` nor
 	``out.json`` shows the community (R12, R18). Orders
-	``get-unreachable``, ``get-wrong-community``.
+	``get-unreachable``, ``get-wrong-community``. Since D15 such an order
+	is dropped the first time and not requeued.
 
 T13 IPv6 (G7)
 	Get on netops-evo-1's IPv6 address, then on its clab name, which has
@@ -786,7 +787,7 @@ listeners. Each lab had a tree of its own, ``~/svipul-fork/l14`` and
 ``l16`` on the server, and a RabbitMQ of its own, on ports 5673 and 5674.
 The scripts are in ``~/svipul-fork/scripts``.
 
-L15 T2, T3, T6 to T13, L1 to L3 and L5 with the fork build. Pass, T7 in part
+L15 T2, T3, T6 to T13, L1 to L3, L5 with the fork build. Pass, T3 and T7 in part
 	``l14.sh``, one minute from 13:57:49 with a worker that had just
 	started; output in ``l14/l14.log``, each order's log and result in
 	``l14/results``. The four nodes are router-1, router-3, evo-1 and
@@ -800,7 +801,8 @@ L15 T2, T3, T6 to T13, L1 to L3 and L5 with the fork build. Pass, T7 in part
 	  of them that ``elements`` asks for, for the 12 ports of each node. It
 	  plants a difference in each node's walk first and stops if that is not
 	  seen.
-	- T7. Only ``lldp-caps`` ran, not ``walk-lldp-rem``.
+	- T3 and T7 in part: ``elements-logical`` and ``walk-lldp-rem`` did not
+	  run.
 	- T8. ``walk-jnx-operating`` gave one metric for each node, with 150
 	  values and 348 on evo-1, all below the OID. G18 is gone. Texts such as
 	  ``Single Chassis`` came as text and dates as hex, not as base64 (D20).
@@ -814,8 +816,9 @@ L15 T2, T3, T6 to T13, L1 to L3 and L5 with the fork build. Pass, T7 in part
 	  after 9 s, with ``(requeue: false)`` (D15). Neither community is in
 	  ``worker.log`` or ``out.json``.
 
-	router-3, router-4, router-5 and switch-2 answered the first snmpget
-	after 11 s, the others within one. The worker started after that.
+	router-3, router-4, router-5 and switch-2 answered after 11 s of an
+	snmpget every 3 s, the others within one second. The worker started
+	after that.
 
 L16 The time limit on a send (D24). Pass
 	L9 and L10 again: the database paused for 93 s, and its table locked for

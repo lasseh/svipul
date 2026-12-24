@@ -593,8 +593,9 @@ sends that ended had waited 60 s for the lock, and Postgres logged
 the worker's log three of them say ``i/o timeout`` and six say what
 Postgres said. Just before the lock ended the database had nine
 connections of the svipul user, all waiting for it: the sends that were
-still inside their 60 s. So a send that ends leaves nothing behind in the
-database that counts against the role's limit.
+still inside their 60 s. So with a locked table a send that ends leaves no
+connection behind that counts against the role's limit. While the database
+was paused they could not be counted.
 
 With a role limit of 5 and no ``maxconns``, five sends held the five
 connections and the next seven failed at once with ``pq: too many
