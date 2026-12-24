@@ -786,7 +786,7 @@ listeners. Each lab had a tree of its own, ``~/svipul-fork/l14`` and
 ``l16`` on the server, and a RabbitMQ of its own, on ports 5673 and 5674.
 The scripts are in ``~/svipul-fork/scripts``.
 
-L15 T2, T3, T6 to T13, L1 to L3 and L5 with the fork build. Pass
+L15 T2, T3, T6 to T13, L1 to L3 and L5 with the fork build. Pass, T7 in part
 	``l14.sh``, one minute from 13:57:49 with a worker that had just
 	started; output in ``l14/l14.log``, each order's log and result in
 	``l14/results``. The four nodes are router-1, router-3, evo-1 and
@@ -796,12 +796,16 @@ L15 T2, T3, T6 to T13, L1 to L3 and L5 with the fork build. Pass
 	  net-snmp's walk of the two tables. The walks had the same rows and the
 	  same number of values: 67 and 2747 on router-1, 66 and 2706 on
 	  router-3, 46 and 1886 on evo-1, 60 and 2460 on switch-1. The 13
-	  columns it compares by value had no difference, and neither had the 12
-	  ports of each node in ``elements``. It plants a difference for each
-	  node first and stops if that is not seen.
+	  columns it compares by value had no difference, and neither had the 10
+	  of them that ``elements`` asks for, for the 12 ports of each node. It
+	  plants a difference in each node's walk first and stops if that is not
+	  seen.
+	- T7. Only ``lldp-caps`` ran, not ``walk-lldp-rem``.
 	- T8. ``walk-jnx-operating`` gave one metric for each node, with 150
 	  values and 348 on evo-1, all below the OID. G18 is gone. Texts such as
 	  ``Single Chassis`` came as text and dates as hex, not as base64 (D20).
+	- T9. Description, buffer and temperature of Routing Engine 0 are what
+	  the walk of T8 returned. CPU moves between reads.
 	- T10. Of five walks of router-1 at once, one ran and four found the
 	  lock taken. Two of those were requeued after the same 4 s: one ran and
 	  the other was dropped, as in T10 of 2026-12-06. The rest ran one after
@@ -815,13 +819,14 @@ L15 T2, T3, T6 to T13, L1 to L3 and L5 with the fork build. Pass
 
 L16 The time limit on a send (D24). Pass
 	L9 and L10 again: the database paused for 93 s, and its table locked for
-	63 and for 94 s. With 93 and 94 s the first nine sends ended after 60 s
-	and were not stored, and the results that came after them were. A
-	``CONNECTION LIMIT`` of 5 on the role lost seven results of twelve
-	without ``maxconns`` and none that way with 4. See "The time limit of
-	the fork" in ``junos-telemetry/README.rst``.
+	63 and for 94 s. With 93 and 94 s the sends that waited ended after 60 s,
+	nine each time, and new results took their places. The tenth began 55 s
+	before the database came back, so it was stored. With a ``CONNECTION
+	LIMIT`` of 5 on the role, sends were refused without ``maxconns`` and
+	none with 4. The numbers are in "The time limit of the fork" in
+	``junos-telemetry/README.rst``.
 
-L17 T14 with the fork build. Pass, with twelve orders lost
+L17 T14 with the fork build. Memory flat, twelve orders lost
 	A worker started for it, from 13:59 to 16:04 (``soak.sh``), with
 	``elements.json`` for each node once a minute for two hours: 1200
 	orders, 120 per node. 1188 were OK, all but 16 of them in 20 to 130 ms.
@@ -832,31 +837,35 @@ L17 T14 with the fork build. Pass, with twelve orders lost
 	Twelve orders got no answer in 9 s, on seven of the eight router and
 	switch nodes and never two in a row for a node. L14 had nine such and
 	T14 ten. Those were requeued, and all but one were OK then. With D15
-	they are not, so the sample is lost: one in a hundred here. No snmpget
-	ran alongside, so as in T14 the criterion's check is not met to the
-	letter.
+	they are not, so the sample is lost: one in a hundred here. T14 passes
+	with no FAIL except from a node that fails snmpget too, and no snmpget
+	ran alongside, so that is not shown.
 
 	Memory did not rise as in L14. The worker ran with ``GODEBUG=gctrace=1``.
-	After the first ten minutes the live heap was 19 to 21 MB to the end.
+	After the first ten minutes the live heap was 19 to 21 MB to the end, in
+	the 30 lines of the trace that the worker's own log lines did not cut.
 	RSS crept from a median of 77.2 MiB (14:09 to 14:49) to 78.7 MiB in the
 	last ten minutes, 79.8 at the most, and fell to 67.3 after the last
 	order. The highest sample, 81.2, came in the first ten minutes. So
-	nothing piles up in the heap, and what RSS does above it is memory the
-	Go runtime holds. L14 ran without the trace, so for its 81.8 MiB this is
-	the likely reason and not a proven one.
+	nothing piles up in the heap. The rise at the end of L14 did not come
+	back, so what it was is not shown either.
 
 	The ten maps aged out at 14:59:22 and were rebuilt in the same run. The
 	worker had seven files open in 114 of 126 samples and eight in ten. At
 	the end the queue was empty with nothing unacked. The samples, the
 	worker log and the queue are in ``l14/results/soak``.
 
-N3 A start time that is text. The device
-	Seen in L11 and not written up there: ``sysApplElmtRunTimeStarted`` of
-	evo-1 came as ``12344-58-51,…`` from both builds. The object is a
-	DateAndTime, which is binary. ``snmpbulkwalk -Onx`` on 2026-12-24 read
-	``4E 6F 76 20 31 32`` from evo-1, the text ``Nov 12``, and a proper
-	``07 EA 0B 0C 0C 0C 1D 00 2B 00 00`` from router-1. So vPTX sends text
-	there, and the display hint makes a date of its first bytes.
+X4 Why a start time from vPTX is no date. The device sends text
+	In L11 ``sysApplElmtRunTimeStarted`` of evo-1 came as
+	``20079-118-32,49:50`` and ``12344-58-51,...`` from both builds. The
+	object is a DateAndTime, which is binary. ``snmpbulkwalk -Onx`` of
+	``.1.3.6.1.2.1.54.1.2.3.1.5`` on 2026-12-24 read text from evo-1 and
+	evo-2, as ``ps`` prints a start time: ``4E 6F 76 20 31 32`` is ``Nov
+	12``, in 277 of the 295 rows of each, and ``31 35 3A 30 35 3A 30 34`` is
+	``15:05:04``. The display hint makes ``20079-118-32,49:50`` of ``Nov
+	12``, and a time that starts with ``08:3`` becomes ``12344-58-51``.
+	router-1 and switch-1 send a proper date, ``07 EA 0B 0C ...``. The four
+	walks are in ``l14/results/n3``.
 
 Not tested
 ==========
@@ -872,6 +881,8 @@ Not tested
 - How long a 23.4 node has to be left alone before it goes silent as in
   X3. Ten minutes was not enough. A night was, if nothing else on the
   server polled the nodes in it.
+- What raised the worker's memory in the last twelve minutes of L14. L17
+  had no such rise, and a flat heap.
 - What lost the requests in the soaks (T14, L14, L17).
 - More than 31 silent targets in one round with D15 (L7).
 - A database that never answers again, and one that is slow but answers.

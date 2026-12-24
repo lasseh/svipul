@@ -105,10 +105,10 @@ Everything lives in ``~/jt-lab`` on the server.
 
    ``CREATE ROLE svipul LOGIN PASSWORD '...' CONNECTION LIMIT 50 IN ROLE
    snmp_ingest``. The limit is D22 in the ADR, and newer than the runs
-   below: they had none. Nor did they have ``maxconns`` and ``timeout`` in
-   the output config (D24). Use ``docker exec`` without
-   ``-i`` for anything after it in the same script; with ``-i`` it reads
-   the rest of a heredoc.
+   of 2026-12-06 and 2026-12-07 below: they had none. Nor did they have
+   ``maxconns`` and ``timeout`` in the output config (D24). Use
+   ``docker exec`` without ``-i`` for anything after it in the same
+   script; with ``-i`` it reads the rest of a heredoc.
 5. SNMP on lab 16 as in step 2 of ``../README.rst``, community
    ``svipul-lab``.
 6. Start RabbitMQ as in ``../README.rst``, then from ``~/svipul``::
@@ -465,7 +465,7 @@ waits for as long as the database says nothing. G23 in the ADR. The fork
 that svipul is built with since D24 has a time limit.
 
 Not tested: a database that is slow but answers, and a hang of more than
-92 s.
+94 s, the longest in L16.
 
 The send time limit
 ===================
@@ -555,7 +555,8 @@ times:
 - Locked, 94 s: the same for longer than the limit, 14:06:56 to 14:08:30.
 - Role limit 5: locked for 41 s, with ``CONNECTION LIMIT 5`` on the role
   and no ``maxconns`` in the output config.
-- Role limit 5, ``maxconns`` 4: the same with the limit of the fork, 42 s.
+- Role limit 5, ``maxconns`` 4: the same with that in the output config,
+  for 42 s.
 
 The numbers are for the orders posted while the database did not answer.
 "Stored" is counted in ``interface_counters``, 13 rows for each order.
@@ -579,15 +580,16 @@ places went to new results at once: from 13:59:21 on, eight of nine were
 stored. The tenth send began at 13:58:51, was 55 s old when the database
 came back, and was stored too. In L10 a pause as long stored the first ten
 results of 27 and dropped the 17 after them. So over 90 s the limit does
-not store more, it stores later ones. What it is for is a longer hang: the
-results on hand when the database comes back are at most 60 s old, and no
-restart of the worker is needed.
+not store more, it stores later ones. What it is for is a longer hang,
+where L10's ten sends would have held their places to the end. That was not
+run.
 
 The lock of 63 s ended before any send was 60 s old, so it went as in L10.
 
 The lock of 94 s did what the pause did, with the same numbers. The nine
 sends that ended had waited 60 s for the lock, and Postgres logged
-``canceling statement due to user request`` for each at that second. In
+``canceling statement due to user request`` for each at that second
+(``postgres.log``). In
 the worker's log three of them say ``i/o timeout`` and six say what
 Postgres said. Just before the lock ended the database had nine
 connections of the svipul user, all waiting for it: the sends that were
@@ -603,9 +605,9 @@ the worker, and none failed. The two dropped came when ten waited (D16).
 While the database was away every order polled its device, five requests
 each. Outside of that two orders got no answer over SNMP and were dropped
 (D15). sw1 was silent for 12 s from 13:57:51, its first order of the run.
-It had not answered an snmpget at 13:54 either. It runs 26.2, where X3 only
-saw this with 23.4. r1 got a request at 14:04:08 and the retry 3 s later,
-answered neither, and answered the next order at 14:04:18.
+It runs 26.2, where X3 only saw this with 23.4. r1 got a request at
+14:04:08 and the retry 3 s later, answered neither, and answered the next
+order at 14:04:18.
 
 Cleaning up
 ===========
