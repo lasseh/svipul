@@ -821,6 +821,35 @@ L16 The time limit on a send (D24). Pass
 	without ``maxconns`` and none that way with 4. See "The time limit of
 	the fork" in ``junos-telemetry/README.rst``.
 
+L17 T14 with the fork build. Pass, with twelve orders lost
+	A worker started for it, from 13:59 to 16:04 (``soak.sh``), with
+	``elements.json`` for each node once a minute for two hours: 1200
+	orders, 120 per node. 1188 were OK, all but 16 of them in 20 to 130 ms.
+	The 16 took 3 s, the move to IPv4 of the eight router and switch nodes
+	(D10), once at the start and once an hour later. Lab 16's runs went on
+	beside it until 14:09.
+
+	Twelve orders got no answer in 9 s, on seven of the eight router and
+	switch nodes and never two in a row for a node. L14 had nine such and
+	T14 ten. Those were requeued, and all but one were OK then. With D15
+	they are not, so the sample is lost: one in a hundred here. No snmpget
+	ran alongside, so as in T14 the criterion's check is not met to the
+	letter.
+
+	Memory did not rise as in L14. The worker ran with ``GODEBUG=gctrace=1``.
+	After the first ten minutes the live heap was 19 to 21 MB to the end.
+	RSS crept from a median of 77.2 MiB (14:09 to 14:49) to 78.7 MiB in the
+	last ten minutes, 79.8 at the most, and fell to 67.3 after the last
+	order. The highest sample, 81.2, came in the first ten minutes. So
+	nothing piles up in the heap, and what RSS does above it is memory the
+	Go runtime holds. L14 ran without the trace, so for its 81.8 MiB this is
+	the likely reason and not a proven one.
+
+	The ten maps aged out at 14:59:22 and were rebuilt in the same run. The
+	worker had seven files open in 114 of 126 samples and eight in ten. At
+	the end the queue was empty with nothing unacked. The samples, the
+	worker log and the queue are in ``l14/results/soak``.
+
 N3 A start time that is text. The device
 	Seen in L11 and not written up there: ``sysApplElmtRunTimeStarted`` of
 	evo-1 came as ``12344-58-51,…`` from both builds. The object is a
@@ -836,9 +865,6 @@ Not tested
   new indexes while the worker has its map (D19). Nothing in L15 to L17
   caused either. Tests in ``session/session_test.go`` and
   ``snmp/snmp_test.go`` do.
-- What raised the worker's memory in the last twelve minutes of L14, and
-  whether it would have gone on rising. No heap profile was taken.
-
 - A node that answers over IPv6 and then stops, an agent that answers the
   first request with an error, and a session that started with one try
   losing a later packet. No run on a device has shown them. Tests in
@@ -846,7 +872,7 @@ Not tested
 - How long a 23.4 node has to be left alone before it goes silent as in
   X3. Ten minutes was not enough. A night was, if nothing else on the
   server polled the nodes in it.
-- What lost the requests in T14's soak.
+- What lost the requests in the soaks (T14, L14, L17).
 - More than 31 silent targets in one round with D15 (L7).
 - A database that never answers again, and one that is slow but answers.
   94 s was the longest (L16).

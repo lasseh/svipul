@@ -499,7 +499,8 @@ in `GLOSSARY.md` since the same day.
   sample, where it was only late before (L3 in
   `docs/netlab-testing/README.rst` saw two such on Junos 23.4, and X3
   there has a capture of a node in that state). Seen on Junos on
-  2026-12-07: L7.
+  2026-12-07: L7. The soak of 2026-12-24 lost 12 of 1200 samples that way
+  (L17).
 - **D16 (answers G23).** A listener waits 10 s for the output to take a
   result, then logs that and takes its next order. Made by Lasse on
   2026-12-07. The order is acked as in D12. The worker does not stop the
