@@ -790,8 +790,8 @@ Not tested
 - A node that answers over IPv6 and then stops, and an agent that answers
   the first request with an error. Tests in ``snmp/family_test.go`` cover
   both without a network.
-- A session that started with one try losing a later packet. The
-  ``session`` package has no tests either.
+- A session that started with one try losing a later packet.
+  ``session/session_test.go`` covers it with an agent on a loopback port.
 - How long a 23.4 node has to be left alone before it goes silent as in
   X3. Ten minutes was not enough. A night was, if nothing else on the
   server polled the nodes in it.

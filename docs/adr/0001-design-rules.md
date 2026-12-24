@@ -226,7 +226,8 @@ replaceable. Anything that needs knowledge of the wider system stays outside it.
   docs are reStructuredText.
   *Inferred from practice.*
 - **R22. Verify against a real agent, including a slow one.** Unit tests cover
-  pure logic. Behaviour is checked by running example orders against snmpd
+  pure logic, and the session against an agent of their own on a loopback
+  port (`session/session_test.go`). Behaviour is checked by running example orders against snmpd
   (`docs/snmpd-testing/`; `make agenttest` does it in docker) and, where
   possible, real switch hardware. Host aliases fake many devices for lock
   testing. The gate is `make check` (tests under the race detector, vet,
