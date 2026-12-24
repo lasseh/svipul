@@ -461,7 +461,8 @@ in the log: they expired in the queue. The worker was not restarted.
 
 Read in the source, not run: Skogul's ``sql`` sender opens its
 transaction without a timeout (``sender/sql.go``, v0.32.5), so a send
-waits for as long as the database says nothing. G23 in the ADR.
+waits for as long as the database says nothing. G23 in the ADR. The fork
+that svipul is built with since D24 has a time limit.
 
 Not tested: a database that is slow but answers, and a hang of more than
 92 s.

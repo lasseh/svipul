@@ -787,11 +787,10 @@ Not tested
 - What raised the worker's memory in the last twelve minutes of L14, and
   whether it would have gone on rising. No heap profile was taken.
 
-- A node that answers over IPv6 and then stops, and an agent that answers
-  the first request with an error. Tests in ``snmp/family_test.go`` cover
-  both without a network.
-- A session that started with one try losing a later packet.
-  ``session/session_test.go`` covers it with an agent on a loopback port.
+- A node that answers over IPv6 and then stops, an agent that answers the
+  first request with an error, and a session that started with one try
+  losing a later packet. No run on a device has shown them. Tests in
+  ``snmp/family_test.go`` and ``session/session_test.go`` do.
 - How long a 23.4 node has to be left alone before it goes silent as in
   X3. Ten minutes was not enough. A night was, if nothing else on the
   server polled the nodes in it.

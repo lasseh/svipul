@@ -60,8 +60,8 @@ func TestExampleOutputConfig(t *testing.T) {
 		}
 		// Skogul only warns about a key it does not know, and without these
 		// two a slow database costs results (D22, D24).
-		if s := c.Senders["tsdb"]; s != nil {
-			db := s.Sender.(*sender.SQL)
+		if dir == "output-junos-telemetry" {
+			db := c.Senders["tsdb"].Sender.(*sender.SQL)
 			if db.MaxConns != 40 || db.Timeout.Duration != time.Minute {
 				t.Errorf("%s: maxconns %d and timeout %v, want 40 and 1m", dir, db.MaxConns, db.Timeout.Duration)
 			}

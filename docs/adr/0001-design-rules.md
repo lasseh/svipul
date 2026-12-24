@@ -504,7 +504,7 @@ in `GLOSSARY.md` since the same day.
   result, then logs that and takes its next order. Made by Lasse on
   2026-12-07. The order is acked as in D12. The worker does not stop the
   send: it goes on by itself, and the result is stored if the output comes
-  back. Since D24 it has 60 s to do that. At most `Workers` sends wait
+  back. The `sql` sender has a time limit for that since D24. At most `Workers` sends wait
   for the output at a time. A result that comes when that many wait is
   dropped with a log line (R7), so a worker holds no more than `Workers`
   results and database connections however long the output hangs. The
@@ -585,19 +585,24 @@ Made by Lasse on 2026-12-24. The two numbers in it are Claude's.
   upstream's Skogul unless it has the same line, and `make upgrade` needs a
   line of its own for it.
 
-  The output config for production has `maxconns` 40, ten below the role's
-  limit (D22). The ten are for connections Postgres has not closed yet and
-  for a person with `psql`. It has `timeout` 60 s, and Skogul's default is
+  The output config for production has `maxconns` 40, ten below the 50 the
+  role gets (D22). The ten are for connections Postgres has not closed yet
+  and for a person with `psql`. There are never more than `Workers` sends
+  (D16), so it does nothing at the default of 10 and matters from 41 on. It
+  has `timeout` 60 s, and Skogul's default is
   20. A send that is not done by then is stopped and its result lost, where
   it was stored however long the database had been away. In return a database
   that never answers again does not hold the sends for as long as the worker
   runs. While the database hangs, each send holds one of the `Workers`
   places of D16 for the 60 s, and a listener for the first 10 of them. So
-  about a sixth of the listeners wait at a time. With 20 s it would be half.
-  Against a server that stops answering, Skogul can take twice the limit.
+  the listeners lose up to a sixth of their time, and all of them can wait
+  in the same 10 s. With 20 s it would be half. Against a server that stops
+  answering, Skogul can take twice the limit, and they lose less.
 
   Tried against Postgres 18.6 on 2026-12-24 with a program that was not
-  committed. The role's limit was 5, and 20 sends came at once: 15 were
-  lost without `maxconns`, and none with 4. With the table locked, and with
+  committed. It used the fork's `sql` sender alone, and each send called a
+  function that stores a row and takes 0.3 s. The role's limit was 5, and 20
+  sends came at once: 15 were lost without `maxconns`, with `too many
+  connections for role`, and none with 4. With the table locked, and with
   the server paused, the sends ended at a limit of 3 s, and the next ones
   were stored when it was back. It has not been in the lab.
